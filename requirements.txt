@@ -1,0 +1,15 @@
+fastapi>=0.110
+uvicorn[standard]
+sqlalchemy[asyncio]>=2.0
+asyncpg
+pgvector>=0.3
+redis[hiredis]>=5.0
+httpx
+openai>=1.30
+tiktoken
+pydantic>=2.0
+pydantic-settings
+python-dotenv
+tenacity
+python-multipart
+fastembed>=0.4

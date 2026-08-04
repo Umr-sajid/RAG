@@ -1,0 +1,122 @@
+-- ============================================================
+-- RAG Microservice Database Schema
+-- PostgreSQL 16 + pgvector
+-- ============================================================
+
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- ============================================================
+-- Trigger function: auto-update updated_at
+-- ============================================================
+CREATE OR REPLACE FUNCTION update_modified_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- ============================================================
+-- Trigger function: auto-populate tsvector from content
+-- ============================================================
+CREATE OR REPLACE FUNCTION update_chunks_tsvector()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.tsv = to_tsvector('english', NEW.content);
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- ============================================================
+-- Apps table: per-tenant configuration
+-- ============================================================
+CREATE TABLE IF NOT EXISTS apps (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            VARCHAR(255) UNIQUE NOT NULL,
+    api_key         VARCHAR(255) UNIQUE NOT NULL,
+    mode            VARCHAR(20) DEFAULT 'simple' CHECK (mode IN ('simple', 'agentic')),
+    chunk_size      INT DEFAULT 400,
+    overlap_pct     FLOAT DEFAULT 0.15,
+    top_k           INT DEFAULT 15,
+    rerank_top_k    INT DEFAULT 5,
+    max_context_tokens  INT DEFAULT 2500,
+    max_output_tokens   INT DEFAULT 800,
+    max_agent_tool_calls INT DEFAULT 2,
+    regex_boost_patterns JSONB DEFAULT '[]'::jsonb,
+    created_at      TIMESTAMPTZ DEFAULT now(),
+    updated_at      TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TRIGGER update_apps_modtime
+    BEFORE UPDATE ON apps
+    FOR EACH ROW EXECUTE FUNCTION update_modified_column();
+
+-- ============================================================
+-- Documents table: ingested source documents
+-- ============================================================
+CREATE TABLE IF NOT EXISTS documents (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id          UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    source_uri      TEXT,
+    content_hash    VARCHAR(64) NOT NULL,
+    metadata_       JSONB DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ DEFAULT now(),
+    updated_at      TIMESTAMPTZ DEFAULT now(),
+    UNIQUE (app_id, content_hash)
+);
+
+CREATE TRIGGER update_documents_modtime
+    BEFORE UPDATE ON documents
+    FOR EACH ROW EXECUTE FUNCTION update_modified_column();
+
+CREATE INDEX IF NOT EXISTS idx_documents_app_id ON documents(app_id);
+
+-- ============================================================
+-- Chunks table: document chunks with embeddings + tsvector
+-- ============================================================
+CREATE TABLE IF NOT EXISTS chunks (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    document_id     UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    app_id          UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    parent_chunk_id UUID REFERENCES chunks(id) ON DELETE SET NULL,
+    chunk_index     INT NOT NULL,
+    content         TEXT NOT NULL,
+    token_count     INT NOT NULL,
+    embedding       vector(384),
+    tsv             tsvector,
+    created_at      TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TRIGGER trigger_update_chunks_tsvector
+    BEFORE INSERT OR UPDATE OF content ON chunks
+    FOR EACH ROW EXECUTE FUNCTION update_chunks_tsvector();
+
+-- HNSW index for vector similarity (works on empty tables, unlike ivfflat)
+CREATE INDEX IF NOT EXISTS idx_chunks_embedding
+    ON chunks USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64);
+
+CREATE INDEX IF NOT EXISTS idx_chunks_tsv ON chunks USING GIN(tsv);
+CREATE INDEX IF NOT EXISTS idx_chunks_app_id ON chunks(app_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON chunks(document_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_parent_chunk_id ON chunks(parent_chunk_id);
+
+-- ============================================================
+-- Usage logs table: query tracking and monitoring
+-- ============================================================
+CREATE TABLE IF NOT EXISTS usage_logs (
+    id              BIGSERIAL PRIMARY KEY,
+    app_id          UUID REFERENCES apps(id) ON DELETE SET NULL,
+    query           TEXT,
+    mode            VARCHAR(20),
+    tokens_in       INT,
+    tokens_out      INT,
+    latency_ms      INT,
+    cache_hit       BOOLEAN DEFAULT false,
+    retrieved_chunk_ids JSONB DEFAULT '[]'::jsonb,
+    created_at      TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_usage_logs_app_created
+    ON usage_logs(app_id, created_at);

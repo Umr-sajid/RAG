@@ -1,0 +1,138 @@
+"""Pydantic v2 schemas for API requests, responses, and internal data structures."""
+
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class RegexBoostPattern(BaseModel):
+    pattern: str = Field(..., description="Regex pattern to match query/content")
+    boost: float = Field(default=1.5, description="Boost multiplier for exact/regex match")
+
+
+# App Schemas
+class AppCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    mode: str = Field(default="simple", pattern="^(simple|agentic)$")
+    chunk_size: int = Field(default=400, ge=50, le=2000)
+    overlap_pct: float = Field(default=0.15, ge=0.0, le=0.5)
+    top_k: int = Field(default=15, ge=1, le=100)
+    rerank_top_k: int = Field(default=5, ge=1, le=20)
+    max_context_tokens: int = Field(default=2500, ge=100, le=10000)
+    max_output_tokens: int = Field(default=800, ge=50, le=4000)
+    max_agent_tool_calls: int = Field(default=2, ge=0, le=5)
+    regex_boost_patterns: List[RegexBoostPattern] = Field(default_factory=list)
+
+
+class AppUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    mode: Optional[str] = Field(None, pattern="^(simple|agentic)$")
+    chunk_size: Optional[int] = Field(None, ge=50, le=2000)
+    overlap_pct: Optional[float] = Field(None, ge=0.0, le=0.5)
+    top_k: Optional[int] = Field(None, ge=1, le=100)
+    rerank_top_k: Optional[int] = Field(None, ge=1, le=20)
+    max_context_tokens: Optional[int] = Field(None, ge=100, le=10000)
+    max_output_tokens: Optional[float] = Field(None, ge=50, le=4000)
+    max_agent_tool_calls: Optional[int] = Field(None, ge=0, le=5)
+    regex_boost_patterns: Optional[List[RegexBoostPattern]] = None
+
+
+class AppResponse(BaseModel):
+    id: UUID
+    name: str
+    mode: str
+    chunk_size: int
+    overlap_pct: float
+    top_k: int
+    rerank_top_k: int
+    max_context_tokens: int
+    max_output_tokens: int
+    max_agent_tool_calls: int
+    regex_boost_patterns: List[Dict[str, Any]]
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AppCreateResponse(AppResponse):
+    api_key: str  # Included only upon creation
+
+
+# Ingestion Schemas
+class IngestRequest(BaseModel):
+    source_uri: Optional[str] = Field(None, description="URI or path identifier for the source")
+    text: Optional[str] = Field(None, description="Raw text content to ingest")
+    metadata: Dict[str, Any] = Field(default_factory=dict, description="Custom metadata")
+
+    @model_validator(mode="after")
+    def validate_content_presence(self):
+        if not self.text and not self.source_uri:
+            raise ValueError("Either 'text' or 'source_uri' must be provided.")
+        return self
+
+
+class IngestResponse(BaseModel):
+    document_id: UUID
+    chunks_created: int
+    skipped: bool = False
+    message: str
+
+
+# Query Schemas
+class QueryRequest(BaseModel):
+    query: str = Field(..., min_length=1)
+    top_k: Optional[int] = Field(None, ge=1, le=50)
+    mode: Optional[str] = Field(None, pattern="^(simple|agentic)$")
+
+
+class SourceChunk(BaseModel):
+    chunk_id: UUID
+    content: str
+    score: float
+    document_source: Optional[str] = None
+
+
+class UsageInfo(BaseModel):
+    tokens_in: int
+    tokens_out: int
+    latency_ms: int
+    chunks_used: int
+
+
+class QueryResponse(BaseModel):
+    answer: str
+    sources: List[SourceChunk]
+    usage: UsageInfo
+    cached: bool = False
+    tool_calls: Optional[List[str]] = None
+
+
+# Internal Chunk Score Schema
+class ChunkScore(BaseModel):
+    chunk_id: UUID
+    content: str
+    score: float
+    token_count: int
+    document_id: UUID
+    source_uri: Optional[str] = None
+    parent_chunk_id: Optional[UUID] = None
+    parent_content: Optional[str] = None
+
+
+# Stats / Monitoring Schemas
+class DailyStat(BaseModel):
+    date: date
+    total_queries: int
+    avg_latency_ms: float
+    total_tokens_in: int
+    total_tokens_out: int
+    cache_hit_rate: float
+
+
+class StatsResponse(BaseModel):
+    app_id: UUID
+    daily_stats: List[DailyStat]

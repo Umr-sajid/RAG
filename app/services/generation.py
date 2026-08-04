@@ -1,0 +1,102 @@
+"""Generation service for RAG answer synthesis and context assembly."""
+
+import logging
+from typing import List, Tuple
+
+import openai
+from tenacity import retry, stop_after_attempt, wait_exponential
+
+from app.config import get_settings
+from app.schemas import ChunkScore
+from app.utils import count_tokens
+
+logger = logging.getLogger(__name__)
+
+
+def build_context(
+    chunks: List[ChunkScore], max_tokens: int = 2500
+) -> Tuple[str, List[str]]:
+    """Assemble context string from reranked chunks up to max_tokens budget.
+
+    Expands to parent chunk content if available and budget permits.
+    Returns (context_text, list_of_used_chunk_ids).
+    """
+    context_blocks = []
+    used_chunk_ids = []
+    current_tokens = 0
+
+    for idx, chunk in enumerate(chunks, 1):
+        # Prefer parent content for section coherence if present
+        content_to_use = (
+            chunk.parent_content
+            if chunk.parent_content and len(chunk.parent_content) > len(chunk.content)
+            else chunk.content
+        )
+        block_header = f"--- Source [{idx}] (URI: {chunk.source_uri or 'N/A'}) ---\n"
+        block_text = f"{block_header}{content_to_use}\n\n"
+        block_tokens = count_tokens(block_text)
+
+        if current_tokens + block_tokens > max_tokens:
+            # If expanding to parent exceeded budget, try small chunk content
+            if content_to_use != chunk.content:
+                block_text = f"{block_header}{chunk.content}\n\n"
+                block_tokens = count_tokens(block_text)
+                if current_tokens + block_tokens > max_tokens:
+                    break
+            else:
+                break
+
+        context_blocks.append(block_text)
+        used_chunk_ids.append(str(chunk.chunk_id))
+        current_tokens += block_tokens
+
+    return "".join(context_blocks).strip(), used_chunk_ids
+
+
+@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=8))
+async def generate_answer(
+    query: str,
+    context: str,
+    max_tokens: int = 800,
+    app_name: str = "",
+) -> dict:
+    """Generate synthesized answer from context using external OpenAI LLM call.
+
+    Returns dict with keys: answer, tokens_in, tokens_out.
+    """
+    settings = get_settings()
+    client = openai.AsyncOpenAI(
+        api_key=settings.OPENAI_API_KEY,
+        base_url=settings.OPENAI_BASE_URL,
+    )
+
+    system_prompt = (
+        f"You are a helpful, factual AI assistant for application '{app_name or 'Knowledge Base'}'. "
+        "Answer the user's query accurately using ONLY the provided source context below. "
+        "Cite sources in brackets like [1], [2] where applicable. "
+        "If the answer cannot be determined from the context, clearly state that the information is not available."
+    )
+
+    user_prompt = f"CONTEXT:\n{context}\n\nQUERY:\n{query}"
+
+    response = await client.chat.completions.create(
+        model=settings.LLM_MODEL,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        max_tokens=max_tokens,
+        temperature=0.2,
+    )
+
+    answer = response.choices[0].message.content or "No response generated."
+    usage = response.usage
+
+    tokens_in = usage.prompt_tokens if usage else count_tokens(system_prompt + user_prompt)
+    tokens_out = usage.completion_tokens if usage else count_tokens(answer)
+
+    return {
+        "answer": answer,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+    }

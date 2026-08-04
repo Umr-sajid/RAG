@@ -1,0 +1,140 @@
+"""SQLAlchemy 2.0 ORM models matching database schema."""
+
+from datetime import datetime
+import uuid
+from typing import Any, List, Optional
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    BIGINT,
+    BOOLEAN,
+    FLOAT,
+    INTEGER,
+    VARCHAR,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    """Base class for SQLAlchemy ORM models."""
+    pass
+
+
+class App(Base):
+    __tablename__ = "apps"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(VARCHAR(255), unique=True, nullable=False)
+    api_key: Mapped[str] = mapped_column(VARCHAR(255), unique=True, nullable=False)
+    mode: Mapped[str] = mapped_column(VARCHAR(20), default="simple")
+    chunk_size: Mapped[int] = mapped_column(INTEGER, default=400)
+    overlap_pct: Mapped[float] = mapped_column(FLOAT, default=0.15)
+    top_k: Mapped[int] = mapped_column(INTEGER, default=15)
+    rerank_top_k: Mapped[int] = mapped_column(INTEGER, default=5)
+    max_context_tokens: Mapped[int] = mapped_column(INTEGER, default=2500)
+    max_output_tokens: Mapped[int] = mapped_column(INTEGER, default=800)
+    max_agent_tool_calls: Mapped[int] = mapped_column(INTEGER, default=2)
+    regex_boost_patterns: Mapped[Any] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    documents: Mapped[List["Document"]] = relationship(
+        "Document", back_populates="app", cascade="all, delete-orphan"
+    )
+    chunks: Mapped[List["Chunk"]] = relationship(
+        "Chunk", back_populates="app", cascade="all, delete-orphan"
+    )
+    usage_logs: Mapped[List["UsageLog"]] = relationship(
+        "UsageLog", back_populates="app"
+    )
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    app_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), nullable=False
+    )
+    source_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    metadata_: Mapped[Any] = mapped_column("metadata_", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    app: Mapped["App"] = relationship("App", back_populates="documents")
+    chunks: Mapped[List["Chunk"]] = relationship(
+        "Chunk", back_populates="document", cascade="all, delete-orphan"
+    )
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+    )
+    app_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_chunk_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chunks.id", ondelete="SET NULL"), nullable=True
+    )
+    chunk_index: Mapped[int] = mapped_column(INTEGER, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(INTEGER, nullable=False)
+    embedding: Mapped[Optional[List[float]]] = mapped_column(Vector(384), nullable=True)
+    tsv: Mapped[Optional[Any]] = mapped_column(TSVECTOR, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    app: Mapped["App"] = relationship("App", back_populates="chunks")
+    document: Mapped["Document"] = relationship("Document", back_populates="chunks")
+    parent_chunk: Mapped[Optional["Chunk"]] = relationship(
+        "Chunk", remote_side=[id], backref="child_chunks"
+    )
+
+
+class UsageLog(Base):
+    __tablename__ = "usage_logs"
+
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    app_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="SET NULL"), nullable=True
+    )
+    query: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mode: Mapped[Optional[str]] = mapped_column(VARCHAR(20), nullable=True)
+    tokens_in: Mapped[Optional[int]] = mapped_column(INTEGER, nullable=True)
+    tokens_out: Mapped[Optional[int]] = mapped_column(INTEGER, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(INTEGER, nullable=True)
+    cache_hit: Mapped[bool] = mapped_column(BOOLEAN, default=False)
+    retrieved_chunk_ids: Mapped[Any] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    app: Mapped[Optional["App"]] = relationship("App", back_populates="usage_logs")
