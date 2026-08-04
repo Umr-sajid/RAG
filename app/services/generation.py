@@ -71,9 +71,14 @@ async def generate_answer(
     )
 
     system_prompt = (
-        f"You are a helpful, factual AI assistant for application '{app_name or 'Knowledge Base'}'. "
-        "Answer the user's query accurately using ONLY the provided source context below. "
+        f"You are a friendly, helpful assistant for application '{app_name or 'Knowledge Base'}'. "
+        "Answer the user's query using ONLY the provided source context below. "
         "Cite sources in brackets like [1], [2] where applicable. "
+        "Write naturally and conversationally, like a store assistant talking to a customer. "
+        "When a specific product/variant the user asked for is not in the catalog, say so plainly "
+        "(e.g. \"We don't have the iPhone 14 Pro\") and, if a close alternative exists in the context, "
+        "recommend it with its stock status (e.g. \"the closest model we have is the iPhone 14 — "
+        "out of stock\") and its price. "
         "If the answer cannot be determined from the context, clearly state that the information is not available."
     )
 
