@@ -113,22 +113,20 @@ async def update_app(
 @router.delete("/{app_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_app(
     app_id: UUID,
-    x_api_key: str = Header(..., alias="X-API-Key"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete tenant application and all associated documents, chunks, and logs."""
+    """Delete tenant application and all associated documents, chunks, and logs.
+
+    Note: like create/list/get, deletion is a console-level management operation
+    and does not require the tenant's runtime API key (that key protects the
+    query/ingest/files endpoints, not tenant management).
+    """
     stmt = select(App).where(App.id == app_id)
     app = (await db.execute(stmt)).scalar_one_or_none()
     if not app:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
-        )
-
-    if app.api_key != x_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid X-API-Key for this application.",
         )
 
     await db.delete(app)

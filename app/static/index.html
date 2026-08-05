@@ -85,7 +85,7 @@
     width: 300px; flex: none;
     border-right: 1px solid var(--border);
     background: var(--bg);
-    overflow-y: auto;
+    overflow: hidden;
     display: flex; flex-direction: column; gap: 12px;
     padding: 14px;
     transition: width .18s ease;
@@ -119,12 +119,13 @@
   .sbtabs .tab:hover { border-color: var(--muted); color: var(--text); }
   .sbtabs .tab.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 
-  .sb-page { display: none; overflow: hidden; }
+  .sb-page { display: none; flex: 1; min-height: 0; overflow-y: auto; }
   .sb-page.active { display: block; }
   .page-title {
     font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
     color: var(--muted); margin: 2px 2px 10px;
   }
+  .m-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--border); }
 
   label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; }
   label:first-child { margin-top: 0; }
@@ -394,6 +395,20 @@
   </div>
 </div>
 
+<!-- confirm modal -->
+<div class="scrim" id="cfScrim">
+  <div class="modal" style="max-width:440px">
+    <div class="m-head">
+      <span class="m-title" id="cfTitle">Confirm</span>
+    </div>
+    <div class="m-body" id="cfBody" style="min-height:0"></div>
+    <div class="m-foot">
+      <button class="btn" id="cfCancel">Cancel</button>
+      <button class="btn danger" id="cfOk">Delete</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -536,22 +551,28 @@ async function selectApp(id, nameHint) {
 }
 
 async function deleteApp(id, name) {
-  if (!confirm(`Delete app "${name}"?\n\nThis permanently removes its documents, chunks, files and chat. This cannot be undone.`)) return;
-  try {
-    await fetch("/apps/" + id, { method: "DELETE", headers: { "X-API-Key": state.apiKey || "" } });
-    if (state.appId === id) {
-      state.appId = null; state.apiKey = null; state.appName = null;
-      $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
-      localStorage.removeItem("rag_app");
-      $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>App deleted. Create or select another app.</div>`;
-      $("filesList").innerHTML = "";
-      $("uploadProgress").innerHTML = "";
-      $("chatTitle").textContent = "Ask your data";
-      updateAppBadge();
+  cfDialog(
+    "Delete this app?",
+    `This permanently removes <b>“${esc(name)}”</b> along with its documents, chunks, files and chat history.`,
+    "Delete app", "danger",
+    async () => {
+      try {
+        await fetch("/apps/" + id, { method: "DELETE" });
+        if (state.appId === id) {
+          state.appId = null; state.apiKey = null; state.appName = null;
+          $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
+          localStorage.removeItem("rag_app");
+          $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>App deleted. Create or select another app.</div>`;
+          $("filesList").innerHTML = "";
+          $("uploadProgress").innerHTML = "";
+          $("chatTitle").textContent = "Ask your data";
+          updateAppBadge();
+        }
+        toast("App deleted", "ok");
+        await loadApps();
+      } catch (e) { toast("Delete failed: " + e.message); }
     }
-    toast("App deleted", "ok");
-    await loadApps();
-  } catch (e) { toast("Delete failed: " + e.message); }
+  );
 }
 
 $("btnCreateApp").onclick = async () => {
@@ -717,12 +738,18 @@ async function renderFiles() {
         <button class="btn sm danger" title="Delete this file & its chunks">✕</button>`;
       div.querySelector(".btn.danger").onclick = async (ev) => {
         ev.stopPropagation();
-        if (!confirm(`Delete file "${f.filename}" from this app's index?`)) return;
-        try {
-          await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
-          toast("File deleted", "ok");
-          renderFiles();
-        } catch (e) { toast("Delete failed: " + e.message); }
+        cfDialog(
+          "Delete this file?",
+          `Remove <b>“${esc(f.filename)}”</b> and ${f.chunks} chunk${f.chunks === 1 ? "" : "s"} from this app's index?`,
+          "Delete file", "danger",
+          async () => {
+            try {
+              await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE" });
+              toast("File deleted", "ok");
+              renderFiles();
+            } catch (e) { toast("Delete failed: " + e.message); }
+          }
+        );
       };
       div.onclick = () => viewFile(f.id);
       list.appendChild(div);
@@ -748,6 +775,25 @@ async function viewFile(docId) {
 }
 $("mvClose").onclick = () => $("scrim").classList.remove("open");
 $("scrim").addEventListener("click", (e) => { if (e.target === $("scrim")) $("scrim").classList.remove("open"); });
+
+/* ---------------- confirm dialog ---------------- */
+let _cfAction = null;
+function cfDialog(title, html, okText, okClass, action) {
+  $("cfTitle").textContent = title;
+  $("cfBody").innerHTML = html;
+  const ok = $("cfOk");
+  ok.textContent = okText;
+  ok.className = "btn " + okClass;
+  _cfAction = action;
+  $("cfScrim").classList.add("open");
+}
+function closeConfirm() {
+  $("cfScrim").classList.remove("open");
+  _cfAction = null;
+}
+$("cfCancel").onclick = closeConfirm;
+$("cfScrim").addEventListener("click", (e) => { if (e.target === $("cfScrim")) closeConfirm(); });
+$("cfOk").onclick = () => { const a = _cfAction; closeConfirm(); if (a) a(); };
 
 /* ---------------- chat ---------------- */
 function addMsg(html, cls) {
@@ -839,14 +885,20 @@ async function loadConversation() {
   }
 }
 
-$("btnClearChat").onclick = async () => {
+$("btnClearChat").onclick = () => {
   if (!state.appId) return toast("Select an app first");
-  if (!confirm("Clear this app's chat history?")) return;
-  try {
-    await fetch("/apps/" + state.appId + "/conversation", { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
-    $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Conversation cleared. Ask a question below.</div>`;
-    toast("Chat cleared", "ok");
-  } catch (e) { toast("Clear failed: " + e.message); }
+  cfDialog(
+    "Clear chat history?",
+    "This clears the conversation for the current app. Documents and files are kept.",
+    "Clear chat", "primary",
+    async () => {
+      try {
+        await fetch("/apps/" + state.appId + "/conversation", { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
+        $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Conversation cleared. Ask a question below.</div>`;
+        toast("Chat cleared", "ok");
+      } catch (e) { toast("Clear failed: " + e.message); }
+    }
+  );
 };
 
 /* ---------------- init ---------------- */
