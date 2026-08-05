@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     OPENAI_BASE_URL: str = "https://openrouter.ai/api/v1"
     LLM_MODEL: str = "google/gemma-4-26b-a4b-it:free"
     RERANK_MODEL: str = "google/gemma-4-26b-a4b-it:free"
+
+    # Fast answer generation via Gemini (Google AI Studio key, OpenAI-compatible endpoint).
+    # Measured: gemini-flash-lite-latest answers in ~1s vs OpenRouter free (2-9 tok/s, up to 114s).
+    GENERATION_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    GENERATION_API_KEY: str = ""
+    GENERATION_MODEL: str = "gemini-flash-lite-latest"
+    RERANK_USE_LOCAL: bool = True
+    RERANK_LOCAL_MODEL: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     # Embeddings — provider: "local" (fastembed ONNX, no quota) or "openai" (remote)
     EMBEDDING_PROVIDER: str = "local"
     EMBEDDING_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"

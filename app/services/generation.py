@@ -66,8 +66,8 @@ async def generate_answer(
     """
     settings = get_settings()
     client = openai.AsyncOpenAI(
-        api_key=settings.OPENAI_API_KEY,
-        base_url=settings.OPENAI_BASE_URL,
+        api_key=settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
+        base_url=settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
     )
 
     system_prompt = (
@@ -85,7 +85,7 @@ async def generate_answer(
     user_prompt = f"CONTEXT:\n{context}\n\nQUERY:\n{query}"
 
     response = await client.chat.completions.create(
-        model=settings.LLM_MODEL,
+        model=settings.GENERATION_MODEL or settings.LLM_MODEL,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},

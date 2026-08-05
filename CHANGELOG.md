@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.1 — 20x faster answers (2026-08-05)
+
+### Fixed
+- **Answer latency 114s → ~2s.** Root cause: both rerank + generation used the OpenRouter free model (`google/gemma-4-26b-a4b-it:free`), which throttles to ~2-9 tokens/s when its free queue is congested (a 5-token test call took 13s; the 271-token refund answer took 114s). Retrieval was never the problem (~1s).
+
+### Changed
+- **Local cross-encoder reranking** (`Xenova/ms-marco-MiniLM-L-6-v2` via fastembed): ~0.15s warm, offline, more accurate than LLM scoring. No more rerank LLM call.
+- **Generation via Gemini** (`gemini-flash-lite-latest`, Google AI Studio key through the OpenAI-compatible endpoint): ~1s for a full answer vs 11-114s on OpenRouter free.
+- New settings in `app/config.py` + `.env`: `GENERATION_BASE_URL`, `GENERATION_API_KEY`, `GENERATION_MODEL`, `RERANK_USE_LOCAL`, `RERANK_LOCAL_MODEL`. `generation.py` now prefers `GENERATION_*`; `query.py` uses `rerank_chunks_local` with the LLM reranker as fallback.
+- `app/services/reranking.py`: added `rerank_chunks_local` (lazy-loaded, thread-pooled cross-encoder singleton).
+
+### Measured
+- Refund-policy query: 114.6s → ~1.9s warm (identical answer quality, verified).
+- Cached repeat: ~2ms.
+
 ## v0.3.0 — Per-app files & conversation, app deletion (2026-08-05)
 
 ### New

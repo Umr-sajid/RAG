@@ -20,7 +20,7 @@ from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
 from app.services.embedding import embed_query
 from app.services.generation import build_context, generate_answer
-from app.services.reranking import rerank_chunks
+from app.services.reranking import rerank_chunks, rerank_chunks_local
 from app.services.retrieval import (
     _extract_lookup_tokens,
     _token_to_word_regex,
@@ -557,15 +557,30 @@ async def run_query(
                 if str(c.chunk_id) in used_id_set
             ]
         else:
-            # LLM Reranking — skipped when an exact match was found (authoritative)
+            # Reranking (local cross-encoder by default; LLM fallback) — skipped when an exact match was found (authoritative)
             if exact_match:
                 reranked = candidates[: app.rerank_top_k or 5]
             else:
-                reranked = await rerank_chunks(
-                    query=query_text,
-                    candidates=candidates,
-                    top_k=app.rerank_top_k or 5,
-                )
+                if get_settings().RERANK_USE_LOCAL:
+                    try:
+                        reranked = await rerank_chunks_local(
+                            query=query_text,
+                            candidates=candidates,
+                            top_k=app.rerank_top_k or 5,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("Local rerank failed (%s); using LLM rerank", exc)
+                        reranked = await rerank_chunks(
+                            query=query_text,
+                            candidates=candidates,
+                            top_k=app.rerank_top_k or 5,
+                        )
+                else:
+                    reranked = await rerank_chunks(
+                        query=query_text,
+                        candidates=candidates,
+                        top_k=app.rerank_top_k or 5,
+                    )
 
             # Context assembly capped at max_context_tokens
             context_str, used_chunk_ids = build_context(

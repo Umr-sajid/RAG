@@ -1,5 +1,6 @@
-"""Reranking service using a single batched LLM scoring call."""
+"""Reranking service: local cross-encoder (fast, offline) with LLM fallback."""
 
+import asyncio
 import json
 import logging
 
@@ -10,6 +11,47 @@ from app.config import get_settings
 from app.schemas import ChunkScore
 
 logger = logging.getLogger(__name__)
+
+_cross_encoder = None
+_cross_encoder_lock = asyncio.Lock()
+
+
+def _get_cross_encoder():
+    """Lazily load the shared local cross-encoder reranker (cached singleton)."""
+    global _cross_encoder
+    if _cross_encoder is None:
+        from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+        _cross_encoder = TextCrossEncoder(
+            model_name=get_settings().RERANK_LOCAL_MODEL
+        )
+    return _cross_encoder
+
+
+async def rerank_chunks_local(
+    query: str, candidates: list[ChunkScore], top_k: int = 5
+) -> list[ChunkScore]:
+    """Rerank candidate chunks with a local cross-encoder (ms-fast, offline)."""
+    if not candidates or len(candidates) <= top_k:
+        return candidates
+
+    async with _cross_encoder_lock:
+        model = await asyncio.to_thread(_get_cross_encoder)
+        scores = await asyncio.to_thread(
+            lambda: list(model.rerank(query, [c.content for c in candidates], batch_size=len(candidates)))
+        )
+
+    reranked = sorted(zip(candidates, scores), key=lambda cs: cs[1], reverse=True)
+    return [ChunkScore(
+        chunk_id=c.chunk_id,
+        content=c.content,
+        score=float(s),
+        token_count=c.token_count,
+        document_id=c.document_id,
+        source_uri=c.source_uri,
+        parent_chunk_id=c.parent_chunk_id,
+        parent_content=c.parent_content,
+    ) for c, s in reranked[:top_k]]
 
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=5))
