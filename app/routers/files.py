@@ -1,8 +1,9 @@
-"""Router for per-app file upload, listing, and deletion (PDF | DOCX | TXT + OCR)."""
+"""Router for per-app file upload (multi-file, async w/ progress), list, content, delete."""
 
+import asyncio
 import logging
 from typing import List, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from redis.asyncio import Redis
@@ -10,9 +11,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import verify_api_key
-from app.database import get_db, get_redis
+from app.database import async_session_factory, get_db, get_redis
 from app.models import App, Chunk, Document
-from app.schemas import IngestResponse, FileResponse
+from app.schemas import FileContentResponse, FileResponse, UploadJob, UploadJobsResponse
 from app.services.caching import invalidate_app_cache
 from app.services.fileparser import (
     MAX_FILE_BYTES,
@@ -21,74 +22,132 @@ from app.services.fileparser import (
     is_supported,
 )
 from app.services.indexing import index_text
+from app.services.progress import ProgressReporter, get_progress_store
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/apps", tags=["Files"])
 
+NOT_FOUND = "File not found in this app."
 
-@router.post("/{app_id}/files", response_model=IngestResponse, status_code=status.HTTP_201_CREATED)
-async def upload_file(
+
+@router.post("/{app_id}/files", response_model=UploadJobsResponse, status_code=status.HTTP_202_ACCEPTED)
+async def upload_files(
     app_id: UUID,
-    file: UploadFile = File(...),
+    files: List[UploadFile] = File(...),
     app: App = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
 ):
-    """Upload a PDF/DOCX/TXT file and index it into THIS app (isolated per app)."""
-    filename = file.filename or "upload"
-    if not is_supported(filename):
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Unsupported file type. Use PDF, DOCX, or TXT.",
-        )
+    """Upload one or more PDF/DOCX/TXT files and index them into THIS app.
 
-    data = await file.read(MAX_FILE_BYTES + 1)
-    if len(data) > MAX_FILE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds {MAX_FILE_BYTES // (1024 * 1024)} MB limit.",
-        )
-    if not data.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty.",
-        )
+    Processing runs in the background; each file gets a job_id you can poll via
+    ``GET /apps/{app_id}/files/jobs/{job_id}`` to report chunking/embedding progress.
+    """
+    store = get_progress_store()
+    jobs: List[UploadJob] = []
 
+    for upload in files or []:
+        filename = upload.filename or "upload"
+        job_id = uuid4()
+        invalid_reason: Optional[str] = None
+
+        data = await upload.read(MAX_FILE_BYTES + 1)
+
+        if not is_supported(filename):
+            invalid_reason = "Unsupported file type. Use PDF, DOCX, or TXT."
+        elif len(data) > MAX_FILE_BYTES:
+            invalid_reason = (
+                f"File exceeds {MAX_FILE_BYTES // (1024 * 1024)} MB limit."
+            )
+        elif not data.strip():
+            invalid_reason = "Uploaded file is empty."
+
+        await store.start(str(job_id), filename, {"app_id": str(app.id)})
+
+        if invalid_reason:
+            await store.update(
+                str(job_id),
+                status="error",
+                stage="validation",
+                message=invalid_reason,
+                progress=100,
+            )
+            # Never spawn work for an invalid file.
+        else:
+            reporter = ProgressReporter(store, str(job_id), filename)
+            asyncio.create_task(
+                _process_file_upload(job_id, app.id, filename, data, reporter)
+            )
+
+        job = await store.get(str(job_id))
+        jobs.append(UploadJob(**job))
+
+    return UploadJobsResponse(jobs=jobs)
+
+
+async def _process_file_upload(
+    job_id: UUID,
+    app_id: UUID,
+    filename: str,
+    data: bytes,
+    progress: ProgressReporter,
+) -> None:
+    """Extract -> chunk -> embed -> save, publishing progress along the way."""
     try:
-        text = extract_text(filename, data)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        await progress.set(status="extracting", stage="extracting", message=f"Extracting text from {filename}…", progress=3)
+
+        ext = file_extension(filename).lstrip(".")
+        # Extraction (PDF/OCR) is CPU/IO heavy -> run off the event loop.
+        text = await asyncio.to_thread(extract_text, filename, data)
+        if not text or not text.strip():
+            await progress.fail("No readable text could be extracted from the file.")
+            return
+
+        async with async_session_factory() as db:
+            app = (
+                await db.execute(select(App).where(App.id == app_id))
+            ).scalar_one_or_none()
+            if app is None:
+                await progress.fail("App no longer exists.")
+                return
+
+            redis = await get_redis()
+            metadata = {
+                "filename": filename,
+                "file_type": ext.upper(),
+                "size_bytes": len(data),
+                "kind": "file",
+            }
+            result = await index_text(
+                db=db,
+                redis=redis,
+                app=app,
+                text=text,
+                source_uri=f"{ext.upper()}:{filename}",
+                metadata=metadata,
+                progress=progress,
+            )
+            await progress.done(result)
+
+        await invalidate_app_cache(redis, str(app_id))
     except Exception as e:  # noqa: BLE001
-        logger.warning("File parsing failed for %s: %s", filename, e)
+        logger.warning("Upload job %s failed for %s: %s", job_id, filename, e)
+        await progress.fail(f"Could not index the file: {e}")
+
+
+@router.get("/{app_id}/files/jobs/{job_id}", response_model=UploadJob)
+async def get_upload_job(
+    app_id: UUID,
+    job_id: UUID,
+    app: App = Depends(verify_api_key),
+):
+    """Return the current progress of an upload job."""
+    job = await get_progress_store().get(str(job_id))
+    if not job or job.get("app_id") != str(app.id):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Could not read the file as {file_extension(filename).lstrip('.')}.  Uploaded file may be corrupt or encrypted.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found (may have expired or never existed for this app).",
         )
-
-    if not text and not text.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="No readable text could be extracted from the file.",
-        )
-
-    ext = file_extension(filename).lstrip(".")
-    metadata = {
-        "filename": filename,
-        "file_type": ext.upper(),
-        "size_bytes": len(data),
-        "kind": "file",
-    }
-
-    result = await index_text(
-        db=db,
-        redis=redis,
-        app=app,
-        text=text,
-        source_uri=f"{ext.upper()}:{filename}",
-        metadata=metadata,
-    )
-    return IngestResponse(**result)
+    return UploadJob(**job)
 
 
 @router.get("/{app_id}/files", response_model=List[FileResponse])
@@ -128,6 +187,36 @@ async def list_files(
             )
         )
     return files
+
+
+@router.get("/{app_id}/files/{doc_id}/content", response_model=FileContentResponse)
+async def get_file_content(
+    app_id: UUID,
+    doc_id: UUID,
+    app: App = Depends(verify_api_key),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return THIS app's file content reassembled from its chunks (in order)."""
+    stmt = select(Document).where(Document.id == doc_id, Document.app_id == app.id)
+    document = (await db.execute(stmt)).scalar_one_or_none()
+    if not document:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+
+    chunks_stmt = (
+        select(Chunk)
+        .where(Chunk.document_id == document.id, Chunk.app_id == app.id)
+        .order_by(Chunk.chunk_index)
+    )
+    chunks = (await db.execute(chunks_stmt)).scalars().all()
+
+    meta = dict(document.metadata_ or {})
+    return FileContentResponse(
+        id=document.id,
+        filename=meta.get("filename") or _uri_name(document.source_uri),
+        file_type=meta.get("file_type") or _guess_type(document.source_uri),
+        source_uri=document.source_uri,
+        chunks=[{"chunk_index": c.chunk_index, "content": c.content} for c in chunks],
+    )
 
 
 @router.delete("/{app_id}/files/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

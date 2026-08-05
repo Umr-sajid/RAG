@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.4.0 — UI overhaul: minimal monochrome, async multi-file upload, file viewer (2026-08-05)
+
+### New
+- **Minimal monochrome UI** (removed the "AI-ish" blue accent). Light theme = white/black; dark theme = black/white. Theme toggle persisted in localStorage, defaults to system preference.
+- **Chat-centered layout**: the chat board is now the dominant element (~75-80% of the screen).
+- **Collapsible sidebar** holding App, Ingest Text and Files panels. On desktop it collapses to full-width chat; on mobile (300-640px) it becomes an off-canvas drawer with a scrim.
+- **Multi-file upload**: select several PDF/DOCX/TXT at once; each uploads independently.
+- **Per-file progress** during ingestion — polls the background job and shows the live stage (extracting → chunking → embedding & saving chunk X/N, % complete) for each file.
+- **File content viewer**: click any file in the sidebar to open a modal showing the document's chunks reassembled in order.
+- **Files stacked in the sidebar** with type badge, size, chunk count and per-file delete.
+
+### Changed
+- `app/routers/files.py`: `POST /apps/{app_id}/files` now accepts multiple files and returns `202` with per-file `job_id`; added `GET /apps/{app_id}/files/jobs/{job_id}` (progress, scoped to the owning app) and `GET /apps/{app_id}/files/{doc_id}/content` (chunk reassembly).
+- `app/services/progress.py`: in-memory job store with TTL pruning.
+- `app/services/indexing.py`: `index_text` reports chunking/embedding progress via an optional reporter.
+- `app/schemas.py`: added `UploadJob`, `UploadJobsResponse`, `FileChunkContent`, `FileContentResponse`.
+- `app/static/index.html`: full rewrite.
+
 ## v0.3.1 — 20x faster answers (2026-08-05)
 
 ### Fixed

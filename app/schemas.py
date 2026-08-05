@@ -152,6 +152,39 @@ class FileResponse(BaseModel):
         from_attributes = True
 
 
+# Anti-clustered upload job status for the multi-file UI
+class UploadJob(BaseModel):
+    job_id: UUID
+    filename: str
+    status: str  # queued | extracting | indexing | done | error
+    stage: str
+    message: str
+    current: int = 0
+    total: int = 0
+    progress: int = 0
+    chunks_created: Optional[int] = None
+    document_id: Optional[UUID] = None
+    skipped: bool = False
+
+
+class UploadJobsResponse(BaseModel):
+    jobs: List[UploadJob]
+
+
+# File content viewer (reassembled from this app's chunks, in order)
+class FileChunkContent(BaseModel):
+    chunk_index: int
+    content: str
+
+
+class FileContentResponse(BaseModel):
+    id: UUID
+    filename: str
+    file_type: str
+    source_uri: Optional[str] = None
+    chunks: List[FileChunkContent]
+
+
 # Conversation Schemas (per-app chat messages)
 class MessageResponse(BaseModel):
     id: int

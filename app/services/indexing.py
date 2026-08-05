@@ -24,14 +24,26 @@ async def index_text(
     text: str,
     source_uri: Optional[str] = None,
     metadata: Optional[dict[str, Any]] = None,
+    progress: Any = None,
 ) -> dict:
     """Index raw text into the given app.
 
     Steps: hash-dedup per app -> create Document -> structure-aware chunking ->
     embeddings -> Chunk rows -> invalidate that app's query cache.
 
+    `progress` is an optional reporter object with an async `set(**fields)`
+    method used to publish chunking/embedding progress for background uploads.
+
     Returns dict with: document_id, chunks_created, skipped, message.
     """
+
+    async def report(**fields: Any) -> None:
+        if progress is not None:
+            try:
+                await progress.set(**fields)
+            except Exception:  # noqa: BLE001
+                pass
+
     metadata = metadata or {}
     c_hash = hash_content(text)
 
@@ -57,6 +69,8 @@ async def index_text(
     db.add(document)
     await db.flush()
 
+    await report(stage="chunking", message="Chunking document…", current=0, total=1, progress=15)
+
     chunk_dicts = structure_aware_chunk(
         text=text,
         chunk_size=app.chunk_size or 400,
@@ -71,6 +85,15 @@ async def index_text(
             "skipped": False,
             "message": "Document ingested but contained no chunkable text.",
         }
+
+    n = len(chunk_dicts)
+    await report(
+        stage="embedding",
+        message=f"Chunked into {n} chunks — embedding…",
+        current=0,
+        total=n,
+        progress=35,
+    )
 
     contents_to_embed = [c["content"] for c in chunk_dicts]
     embeddings = await embed_texts(contents_to_embed)
@@ -99,6 +122,15 @@ async def index_text(
         if parent_text and parent_text not in parent_map:
             parent_map[parent_text] = chunk_model
         chunk_models.append(chunk_model)
+
+        if (idx + 1) % 5 == 0 or idx + 1 == n:
+            await report(
+                stage="embedding",
+                message=f"Embedding & saving chunk {idx + 1}/{n}",
+                current=idx + 1,
+                total=n,
+                progress=35 + int(55 * (idx + 1) / n),
+            )
 
     await db.commit()
 

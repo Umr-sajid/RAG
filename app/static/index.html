@@ -1,168 +1,364 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>RAG Console</title>
 <style>
+  /* ---------- minimal monochrome theme ---------- */
   :root {
-    --bg: #0b0f14; --panel: #131a22; --panel2: #182130; --border: #24303f;
-    --text: #e6edf3; --muted: #8b98a5; --accent: #4da3ff; --green: #3fb96b; --red: #f0544f; --amber: #e2b93d;
+    --bg: #000000;
+    --surface: #111111;
+    --surface2: #1a1a1a;
+    --border: #2a2a2a;
+    --text: #f2f2f2;
+    --muted: #8a8a8a;
+    --accent: #ffffff;
+    --accent-text: #000000;
+    --ok: #4caf50;
+    --err: #e5484d;
+    --warn: #e2a93d;
+  }
+  html[data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #f7f7f7;
+    --surface2: #ececec;
+    --border: #e0e0e0;
+    --text: #101010;
+    --muted: #6f6f6f;
+    --accent: #101010;
+    --accent-text: #ffffff;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); }
-  header h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.3px; }
-  header h1 span { color: var(--accent); }
-  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
-  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 20px; height: calc(100vh - 57px); }
-  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
-  .panel h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--panel2); }
-  .panel .body { padding: 14px; overflow-y: auto; flex: 1; }
-  .panel .body.full { padding: 0; }
-  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
-  input, textarea, select { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 13px; outline: none; font-family: inherit; }
-  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
-  textarea { resize: vertical; min-height: 90px; }
-  button { background: var(--accent); color: #04121f; border: none; border-radius: 7px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
-  button:hover { filter: brightness(1.1); }
-  button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
-  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; height: 100vh; overflow: hidden;
+    transition: background .2s, color .2s;
+  }
+  button { font-family: inherit; cursor: pointer; }
+  input, textarea, select { font-family: inherit; }
+
+  /* ---------- header ---------- */
+  header {
+    display: flex; align-items: center; gap: 10px;
+    height: 52px; padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; border-radius: 8px;
+    background: transparent; color: var(--text);
+    border: 1px solid var(--border); font-size: 16px;
+  }
+  .icon-btn:hover { background: var(--surface); }
+  .brand { font-size: 15px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+  .brand .slash { color: var(--muted); font-weight: 400; }
+  .spacer { flex: 1; }
+  .hstatus { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.off { background: var(--err); }
+
+  /* ---------- layout ---------- */
+  main { display: flex; height: calc(100vh - 52px); position: relative; }
+
+  .sidebar {
+    width: 300px; flex: none;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px;
+    transition: width .18s ease;
+  }
+  main.sidebar-collapsed .sidebar { width: 0; padding: 0; border-right: none; overflow: hidden; }
+
+  .chat {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+    background: var(--bg);
+  }
+
+  /* ---------- sidebar panels ---------- */
+  .card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .card > .head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; cursor: pointer; user-select: none;
+    font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
+  }
+  .card > .head .chev { transition: transform .15s; font-size: 10px; }
+  .card.collapsed > .head .chev { transform: rotate(-90deg); }
+  .card.collapsed > .body { display: none; }
+  .card > .body { padding: 12px; border-top: 1px solid var(--border); }
+
+  label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; }
+  label:first-child { margin-top: 0; }
+  input[type="text"], input[type="search"], textarea, select {
+    width: 100%; background: var(--surface2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 13px; outline: none;
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--muted); }
+  textarea { resize: vertical; min-height: 84px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .btn.primary:hover { opacity: .9; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.block { width: 100%; }
+  .btn.sm { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+  .btn.danger { color: var(--err); border-color: var(--err); background: transparent; }
+  .btn.danger:hover { background: var(--err); color: #fff; }
+
   .row { display: flex; gap: 8px; }
-  .row > * { flex: 1; }
-  .key-box { display: flex; gap: 6px; }
-  .key-box input { font-family: ui-monospace, monospace; font-size: 11px; }
-  .hint { font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }
-  .divider { height: 1px; background: var(--border); margin: 14px 0; }
-  .app-item { padding: 9px 11px; border: 1px solid var(--border); border-radius: 7px; margin-bottom: 7px; cursor: pointer; background: var(--panel2); }
-  .app-item:hover, .app-item.active { border-color: var(--accent); }
-  .app-item .name { font-weight: 600; font-size: 13px; }
-  .app-item .meta { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
-  .app-item .badge { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 99px; background: #1d334d; color: var(--accent); margin-left: 6px; vertical-align: middle; }
+  .row > .grow { flex: 1; min-width: 0; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 6px; word-break: break-all; }
+
+  .divider { height: 1px; background: var(--border); margin: 12px 0; }
+
+  /* ---------- app list ---------- */
+  .app-item {
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+    margin-bottom: 7px; cursor: pointer; background: var(--surface2);
+  }
+  .app-item:hover { border-color: var(--muted); }
+  .app-item.active { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
   .app-item .row2 { display: flex; align-items: center; gap: 8px; }
   .app-item .row2 .grow { flex: 1; min-width: 0; }
-  .app-del { background: transparent; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; flex: none; }
-  .app-del:hover { background: var(--red); color: #fff; }
-  .file-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; margin-bottom: 6px; background: var(--panel2); }
+  .app-item .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-item .meta { font-size: 10px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+  .app-item .badge { display: inline-block; font-size: 9px; padding: 1px 6px; border-radius: 99px; background: var(--border); color: var(--muted); margin-left: 6px; vertical-align: middle; text-transform: uppercase; }
+
+  /* ---------- upload progress ---------- */
+  .up-card { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; background: var(--surface2); }
+  .up-card .up-top { display: flex; align-items: center; gap: 8px; }
+  .up-card .up-top .grow { flex: 1; min-width: 0; }
+  .up-card .fname { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .up-card .fmsg { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .up-card .fstatus { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; flex: none; }
+  .up-card .fstatus.done { color: var(--ok); }
+  .up-card .fstatus.error { color: var(--err); }
+  .pbar { height: 5px; border-radius: 99px; background: var(--border); margin-top: 8px; overflow: hidden; }
+  .pbar > i { display: block; height: 100%; width: 0; background: var(--text); border-radius: 99px; transition: width .25s; }
+
+  /* ---------- file list ---------- */
+  .file-item {
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+    margin-bottom: 7px; background: var(--surface2); cursor: pointer;
+  }
+  .file-item:hover { border-color: var(--muted); }
   .file-item .grow { flex: 1; min-width: 0; }
-  .file-item .name { font-size: 12px; font-weight: 600; word-break: break-all; }
-  .file-item .meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .file-del { background: transparent; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer; flex: none; }
-  .file-del:hover { background: var(--red); color: #fff; }
-  #chat { display: flex; flex-direction: column; height: 100%; }
+  .file-item .name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-item .meta { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .file-ico { width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--border); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; letter-spacing: .5px; color: var(--text); }
+
+  /* ---------- chat ---------- */
+  .chat-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+  }
+  .chat-head .title { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-head .title .muted { color: var(--muted); font-weight: 400; }
   #messages { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-  .msg { max-width: 78%; padding: 11px 14px; border-radius: 12px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
-  .msg.user { align-self: flex-end; background: #1d3a5c; border-bottom-right-radius: 3px; }
-  .msg.bot { align-self: flex-start; background: var(--panel2); border: 1px solid var(--border); border-bottom-left-radius: 3px; }
-  .msg .meta { display: flex; gap: 10px; font-size: 11px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
-  .msg .meta .tag { background: #22303f; padding: 1px 7px; border-radius: 99px; }
-  .msg .meta .tag.green { color: var(--green); }
-  .msg .meta .tag.amber { color: var(--amber); }
+  .msg { max-width: 76%; padding: 11px 14px; border-radius: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; font-size: 13.5px; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 4px; }
+  .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .msg .meta { display: flex; gap: 10px; font-size: 10px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .msg .meta .tag { background: var(--border); padding: 1px 7px; border-radius: 99px; }
   .sources { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; font-size: 12px; }
   .sources details { margin-top: 5px; }
-  .sources summary { color: var(--accent); cursor: pointer; font-weight: 600; }
-  .sources .src { margin-top: 5px; color: var(--muted); }
-  .sources .src .uri { color: var(--text); font-family: ui-monospace, monospace; font-size: 11px; }
-  .src-text { max-height: 130px; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px; margin-top: 4px; font-size: 12px; color: var(--text); }
-  #composer { display: flex; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--border); background: var(--panel); }
-  #composer textarea { min-height: 44px; max-height: 140px; flex: 1; }
-  #composer button { align-self: flex-end; padding: 11px 22px; }
-  .toast { position: fixed; bottom: 22px; right: 22px; background: #2b2f3a; border: 1px solid var(--border); color: var(--text); padding: 11px 16px; border-radius: 9px; font-size: 13px; display: none; z-index: 99; max-width: 400px; }
-  .toast.error { border-color: var(--red); color: #ffb3b0; }
-  .toast.ok { border-color: var(--green); color: #a6eec0; }
+  .sources summary { color: var(--text); cursor: pointer; font-weight: 600; font-size: 11px; }
+  .sources .src { margin-top: 6px; color: var(--muted); font-size: 11px; }
+  .sources .src .uri { color: var(--text); font-family: ui-monospace, monospace; font-size: 10px; }
+  .src-text { max-height: 120px; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-top: 4px; font-size: 11px; }
+  .empty { color: var(--muted); text-align: center; padding: 46px 20px; font-size: 13px; margin: auto; }
+  .empty .big { font-size: 26px; margin-bottom: 10px; }
+
+  #composer {
+    display: flex; gap: 10px; align-items: flex-end;
+    padding: 12px 16px; border-top: 1px solid var(--border);
+  }
+  #composer textarea {
+    flex: 1; min-height: 44px; max-height: 150px; resize: none; line-height: 1.4;
+  }
+  #composer .btn { height: 44px; padding: 0 20px; flex: none; }
+
   .loading-dots::after { content: ''; animation: dots 1.2s steps(4) infinite; }
   @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-thumb { background: #2a3745; border-radius: 4px; }
+
+  /* ---------- modal ---------- */
+  .scrim {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 18px;
+  }
+  .scrim.open { display: flex; }
+  .modal {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
+    width: 100%; max-width: 760px; max-height: 86vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal .m-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+  }
+  .modal .m-head .m-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal .m-body { overflow-y: auto; padding: 16px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .modal .m-body .chunk {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 10px; font-size: 12.5px;
+  }
+  .modal .m-body .chunk .ctag { font-size: 10px; color: var(--muted); margin-bottom: 4px; font-weight: 700; }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 99;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 14px; border-radius: 10px; font-size: 13px; display: none; max-width: 380px;
+  }
+  .toast.error { border-color: var(--err); color: var(--err); }
+  .toast.ok { border-color: var(--ok); }
+
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  code { background: #22303f; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-  .empty { color: var(--muted); text-align: center; padding: 40px 20px; font-size: 13px; }
-  .empty .big { font-size: 26px; margin-bottom: 10px; }
+
+  /* ---------- responsive 300px - 640px ---------- */
+  @media (max-width: 640px) {
+    header { padding: 0 10px; }
+    .brand { font-size: 14px; }
+    .hstatus { display: none; }
+
+    .sidebar {
+      position: fixed; top: 52px; left: 0; bottom: 0; z-index: 40;
+      width: min(300px, 84vw);
+      transform: translateX(-105%);
+      transition: transform .18s ease;
+      border-right: 1px solid var(--border);
+      box-shadow: 8px 0 30px rgba(0,0,0,.35);
+    }
+    main.sidebar-collapsed .sidebar,
+    main:not(.sidebar-collapsed) .sidebar { width: min(300px, 84vw); padding: 12px; border-right: 1px solid var(--border); }
+    main.mobile-open .sidebar { transform: translateX(0); }
+    .scrim-mobile {
+      position: fixed; inset: 52px 0 0 0; background: rgba(0,0,0,.5);
+      z-index: 39; display: none;
+    }
+    .scrim-mobile.show { display: block; }
+
+    .msg { max-width: 92%; }
+    #messages { padding: 12px; }
+    #composer { padding: 10px; gap: 8px; }
+    #composer .btn { padding: 0 14px; }
+    .empty { padding: 30px 14px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>RAG <span>Console</span></h1>
-  <div class="status"><span class="dot" id="healthDot"></span><span id="healthText">checking…</span></div>
+  <button class="icon-btn" id="btnSidebar" title="Toggle sidebar">☰</button>
+  <div class="brand">RAG<span class="slash">/console</span></div>
+  <div class="spacer"></div>
+  <div class="hstatus"><span class="dot" id="healthDot"></span><span id="healthText">checking…</span></div>
+  <button class="icon-btn" id="btnTheme" title="Toggle theme">◐</button>
 </header>
 
-<main>
-  <div style="display:flex;flex-direction:column;gap:16px;overflow-y:auto">
-    <section class="panel">
-      <h2>1 · App (Tenant)</h2>
-      <div class="body">
-        <div class="row">
-          <input id="appName" placeholder="App name, e.g. gym" list="appList">
+<main id="main">
+  <div class="scrim-mobile" id="scrimMobile"></div>
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <!-- App -->
+    <section class="card">
+      <div class="head" data-collapse="appCard">App <span class="chev">▼</span></div>
+      <div class="body" id="appCard">
+        <input type="text" id="appName" placeholder="App name, e.g. gym" list="appList">
+        <datalist id="appList"></datalist>
+        <div style="margin-top:10px" class="row">
+          <button class="btn primary grow" id="btnCreateApp">Create App</button>
         </div>
-        <label>Or select existing</label>
-        <div id="appListBox" style="max-height:140px;overflow-y:auto"></div>
-        <div style="margin-top:12px" class="row">
-          <button id="btnCreateApp">Create App</button>
-        </div>
+        <label>Select an app</label>
+        <div id="appListBox"></div>
         <div class="divider"></div>
         <label>App ID</label>
-        <input id="appId" placeholder="—" readonly>
+        <input type="text" id="appId" readonly placeholder="—">
         <label>API Key</label>
-        <div class="key-box">
-          <input id="apiKey" placeholder="—" readonly>
-          <button class="secondary" id="btnCopyKey" title="Copy">Copy</button>
+        <div class="row">
+          <input type="text" id="apiKey" readonly placeholder="—" class="grow" style="font-family:ui-monospace,monospace;font-size:11px">
+          <button class="btn sm" id="btnCopyKey" title="Copy">Copy</button>
         </div>
       </div>
     </section>
 
-    <section class="panel">
-      <h2>2 · Ingest Document</h2>
-      <div class="body">
-        <label>Source URI (optional)</label>
-        <input id="srcUri" placeholder="e.g. docs/onboarding.md">
-        <label>Text content</label>
-        <textarea id="docText" placeholder="Paste the document text here. Markdown headings and paragraphs are split automatically."></textarea>
-        <div style="margin-top:12px">
-          <button id="btnIngest" style="width:100%">Embed &amp; Index</button>
+    <!-- Ingest -->
+    <section class="card">
+      <div class="head" data-collapse="ingestCard">Ingest Text <span class="chev">▼</span></div>
+      <div class="body" id="ingestCard">
+        <input type="text" id="srcUri" placeholder="Source URI (optional)">
+        <textarea id="docText" placeholder="Paste document text here. Markdown headings &amp; tables are chunked automatically."></textarea>
+        <div style="margin-top:10px">
+          <button class="btn primary block" id="btnIngest">Embed &amp; Index</button>
         </div>
-        <div id="ingestResult" class="hint" style="margin-top:8px"></div>
+        <div id="ingestResult" class="hint"></div>
       </div>
     </section>
 
-    <section class="panel">
-      <h2>4 · Files (Upload)</h2>
-      <div class="body">
-        <label>PDF / DOCX / TXT — scanned PDFs are OCR'd automatically</label>
-        <input type="file" id="fileInput" accept=".pdf,.docx,.txt">
-        <div style="margin-top:12px">
-          <button id="btnUpload" style="width:100%">Upload &amp; Index</button>
-        </div>
-        <div id="filesList" style="margin-top:10px"></div>
+    <!-- Files -->
+    <section class="card">
+      <div class="head" data-collapse="filesCard">Files <span class="chev">▼</span></div>
+      <div class="body" id="filesCard">
+        <input type="file" id="fileInput" multiple accept=".pdf,.docx,.txt" style="display:none">
+        <label>Upload PDF · DOCX · TXT (multi-file, OCR for scans)</label>
+        <button class="btn block" id="btnUpload">＋ Choose files to upload</button>
+        <div id="uploadProgress" style="margin-top:10px"></div>
+        <div class="divider"></div>
+        <label>Files in this app</label>
+        <div id="filesList"></div>
       </div>
     </section>
-  </div>
+  </aside>
 
-  <section class="panel" id="chat">
-    <h2>3 · Ask
-      <div style="float:right">
-        <span id="chatTitle" style="text-transform:none;letter-spacing:0;color:var(--text);margin-right:8px"></span>
-        <button class="secondary" id="btnClearChat" style="font-size:11px;padding:4px 10px">Clear chat</button>
-      </div>
-    </h2>
+  <!-- ============ CHAT ============ -->
+  <section class="chat">
+    <div class="chat-head">
+      <span class="title" id="chatTitle">Ask your data</span>
+      <button class="btn sm" id="btnClearChat">Clear chat</button>
+    </div>
     <div id="messages">
-      <div class="empty"><div class="big">🕮</div>Create or select an app, ingest a document, then ask questions.<br>Answers are generated from your own data with cited sources.</div>
+      <div class="empty"><div class="big">🕮</div>Create or select an app, add files or paste text,<br>then ask questions. Answers come from your own data.</div>
     </div>
     <div id="composer">
-      <textarea id="queryInput" placeholder="Ask a question about your documents… (Enter to send, Shift+Enter for newline)"></textarea>
-      <button id="btnSend">Ask</button>
+      <textarea id="queryInput" placeholder="Ask a question about your documents…  (Enter to send, Shift+Enter for newline)"></textarea>
+      <button class="btn primary" id="btnSend">Send</button>
     </div>
   </section>
 </main>
+
+<!-- file viewer modal -->
+<div class="scrim" id="scrim">
+  <div class="modal">
+    <div class="m-head">
+      <span class="m-title" id="mvTitle">File</span>
+      <button class="btn sm" id="mvClose">Close</button>
+    </div>
+    <div class="m-body" id="mvBody"></div>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let currentApp = null; // {id, api_key, name, mode}
-let state = { appId: null, apiKey: null };
+let state = { appId: null, apiKey: null, appName: null };
 
-function toast(msg, type = "error", ms = 4000) {
+/* ---------------- helpers ---------------- */
+function toast(msg, type = "error", ms = 3800) {
   const t = $("toast");
   t.textContent = msg;
   t.className = "toast " + type;
@@ -170,6 +366,9 @@ function toast(msg, type = "error", ms = 4000) {
   clearTimeout(t._h);
   t._h = setTimeout(() => (t.style.display = "none"), ms);
 }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmtBytes(b) { if (b == null) return ""; if (b < 1024) return b + " B"; if (b < 1048576) return (b/1024).toFixed(1) + " KB"; return (b/1048576).toFixed(1) + " MB"; }
+
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
   const res = await fetch(path, { ...opts, headers });
@@ -181,21 +380,72 @@ async function api(path, opts = {}) {
   return res.status === 204 ? null : res.json();
 }
 
+/* ---------------- theme ---------------- */
+function applyTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  $("btnTheme").textContent = t === "dark" ? "☀" : "☾";
+  localStorage.setItem("rag_theme", t);
+}
+function initTheme() {
+  const saved = localStorage.getItem("rag_theme");
+  const pref = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  applyTheme(saved || pref);
+}
+$("btnTheme").onclick = () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+
+/* ---------------- sidebar ---------------- */
+function isMobile() { return window.innerWidth <= 640; }
+function setSidebar(collapsed) {
+  const main = $("main");
+  if (isMobile()) {
+    main.classList.toggle("mobile-open", !collapsed);
+    $("scrimMobile").classList.toggle("show", !collapsed);
+    localStorage.setItem("rag_sidebar_mobile", collapsed ? "1" : "0");
+  } else {
+    main.classList.toggle("sidebar-collapsed", collapsed);
+    localStorage.setItem("rag_sidebar", collapsed ? "1" : "0");
+  }
+}
+$("btnSidebar").onclick = () => setSidebar(!$("main").classList.contains("sidebar-collapsed") && !$("main").classList.contains("mobile-open"));
+$("scrimMobile").onclick = () => setSidebar(true);
+window.addEventListener("resize", () => {
+  if (!isMobile()) $("scrimMobile").classList.remove("show");
+});
+function initSidebar() {
+  const saved = localStorage.getItem("rag_sidebar");
+  const mSaved = localStorage.getItem("rag_sidebar_mobile");
+  if (isMobile()) {
+    if (mSaved !== "0") setSidebar(true);
+  } else if (saved === "1") setSidebar(true);
+}
+
+/* accordion cards */
+document.querySelectorAll(".card > .head").forEach(h => {
+  h.addEventListener("click", () => {
+    const card = h.parentElement;
+    card.classList.toggle("collapsed");
+  });
+});
+
+/* ---------------- health ---------------- */
 async function refreshHealth() {
   try {
     const d = await api("/health");
-    $("healthDot").style.background = "var(--green)";
-    $("healthText").textContent = "online · db " + (d.database === "healthy" ? "✓" : "✗") + " · redis " + (d.redis === "healthy" ? "✓" : "✗");
+    $("healthDot").className = "dot" + (d.status === "healthy" ? "" : " off");
+    $("healthText").textContent = d.database === "healthy" && d.redis === "healthy" ? "online" : "degraded";
   } catch {
-    $("healthDot").style.background = "var(--red)";
+    $("healthDot").className = "dot off";
     $("healthText").textContent = "offline";
   }
 }
 
+/* ---------------- apps ---------------- */
 async function loadApps() {
   const box = $("appListBox");
   try {
     const apps = await api("/apps");
+    const dl = $("appList");
+    dl.innerHTML = apps.map(a => `<option value="${esc(a.name)}">`).join("");
     box.innerHTML = "";
     if (!apps.length) { box.innerHTML = '<div class="hint" style="padding:6px">No apps yet — create one above.</div>'; return; }
     for (const a of apps) {
@@ -207,103 +457,50 @@ async function loadApps() {
             <div class="name">${esc(a.name)}<span class="badge">${esc(a.mode)}</span></div>
             <div class="meta">${a.id}</div>
           </div>
-          <button class="app-del" title="Delete this app (files, chunks & chat removed)">✕</button>
+          <button class="btn sm danger" title="Delete this app (files, chunks & chat removed)">✕</button>
         </div>`;
       div.onclick = () => selectApp(a.id, a.name);
-      div.querySelector(".app-del").onclick = (ev) => { ev.stopPropagation(); deleteApp(a.id, a.name); };
+      div.querySelector(".btn.danger").onclick = (ev) => { ev.stopPropagation(); deleteApp(a.id, a.name); };
       box.appendChild(div);
     }
   } catch (e) { box.innerHTML = '<div class="hint">Failed to load apps: ' + esc(e.message) + '</div>'; }
 }
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 async function selectApp(id, nameHint) {
   try {
     const a = await api("/apps/" + id);
     state.appId = a.id;
     state.apiKey = localStorage.getItem("rag_key_" + a.id);
+    state.appName = a.name;
     $("appId").value = a.id;
-    $("apiKey").value = state.apiKey || "press 'Create App' to regenerate — key not stored in DB";
-    currentApp = a;
+    $("apiKey").value = state.apiKey || "create to regenerate — key not stored in DB";
     localStorage.setItem("rag_app", a.id);
     if (nameHint) $("appName").value = nameHint;
-    toast("App selected: " + a.name, "ok");
+    toast("App selected: " + a.name, "ok", 2200);
     loadApps();
     renderFiles();
     loadConversation();
+    if (isMobile()) setSidebar(true);
   } catch (e) { toast(e.message); }
 }
 
 async function deleteApp(id, name) {
-  if (!confirm(`Delete app "${name}"?\n\nThis permanently removes its documents, chunks, files and chat history. This cannot be undone.`)) return;
+  if (!confirm(`Delete app "${name}"?\n\nThis permanently removes its documents, chunks, files and chat. This cannot be undone.`)) return;
   try {
     await fetch("/apps/" + id, { method: "DELETE", headers: { "X-API-Key": state.apiKey || "" } });
     if (state.appId === id) {
-      state.appId = null; state.apiKey = null; currentApp = null;
+      state.appId = null; state.apiKey = null; state.appName = null;
       $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
       localStorage.removeItem("rag_app");
       $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>App deleted. Create or select another app.</div>`;
       $("filesList").innerHTML = "";
-      $("chatTitle").textContent = "";
+      $("uploadProgress").innerHTML = "";
+      $("chatTitle").textContent = "Ask your data";
     }
     toast("App deleted", "ok");
     await loadApps();
   } catch (e) { toast("Delete failed: " + e.message); }
 }
-
-async function renderFiles() {
-  const list = $("filesList");
-  if (!state.appId) { list.innerHTML = '<div class="hint">Create or select an app to manage its files.</div>'; return; }
-  list.innerHTML = '<div class="hint">Loading files…</div>';
-  try {
-    const files = await api("/apps/" + state.appId + "/files", { headers: { "X-API-Key": state.apiKey } });
-    if (!files.length) { list.innerHTML = '<div class="hint">No files yet — upload one above.</div>'; return; }
-    list.innerHTML = "";
-    for (const f of files) {
-      const div = document.createElement("div");
-      div.className = "file-item";
-      const kb = f.size_bytes != null ? (f.size_bytes / 1024).toFixed(1) + " KB · " : "";
-      div.innerHTML = `
-        <div class="grow">
-          <div class="name">${esc(f.filename)}</div>
-          <div class="meta">${esc(f.file_type)} · ${kb}${f.chunks} chunk${f.chunks === 1 ? "" : "s"}</div>
-        </div>
-        <button class="file-del" title="Delete this file & its chunks">✕</button>`;
-      div.querySelector(".file-del").onclick = async (ev) => {
-        ev.stopPropagation();
-        if (!confirm(`Delete file "${f.filename}" and remove it from this app's index?`)) return;
-        try {
-          await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
-          toast("File deleted", "ok");
-          renderFiles();
-        } catch (e) { toast("Delete failed: " + e.message); }
-      };
-      list.appendChild(div);
-    }
-  } catch (e) { list.innerHTML = '<div class="hint">Failed to load files: ' + esc(e.message) + '</div>'; }
-}
-
-$("btnUpload").onclick = async () => {
-  const inp = $("fileInput");
-  const file = inp.files && inp.files[0];
-  if (!file) return toast("Choose a file first");
-  if (!state.appId) return toast("Create or select an app first");
-  if (!/\.(pdf|docx|txt)$/i.test(file.name)) return toast("Only .pdf, .docx or .txt files are supported");
-  const btn = $("btnUpload"); btn.disabled = true; btn.textContent = "Uploading & indexing…";
-  try {
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/apps/" + state.appId + "/files", {
-      method: "POST", headers: { "X-API-Key": state.apiKey }, body: fd
-    });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(d.detail || res.statusText);
-    toast(`Uploaded "${file.name}" — ${d.chunks_created} chunk(s) indexed`, "ok");
-    inp.value = "";
-    renderFiles();
-  } catch (e) { toast("Upload failed: " + e.message); }
-  btn.disabled = false; btn.textContent = "Upload & Index";
-};
 
 $("btnCreateApp").onclick = async () => {
   const name = $("appName").value.trim();
@@ -312,30 +509,34 @@ $("btnCreateApp").onclick = async () => {
   btn.disabled = true; btn.textContent = "Creating…";
   try {
     const a = await api("/apps", { method: "POST", body: JSON.stringify({ name }) });
-    state.appId = a.id; state.apiKey = a.api_key; currentApp = a;
+    state.appId = a.id; state.apiKey = a.api_key; state.appName = a.name;
     localStorage.setItem("rag_key_" + a.id, a.api_key);
     localStorage.setItem("rag_app", a.id);
     $("appId").value = a.id;
     $("apiKey").value = a.api_key;
+    $("appName").value = a.name;
     toast("App '" + a.name + "' created — API key generated", "ok");
     await loadApps();
+    loadConversation();
+    renderFiles();
   } catch (e) { toast(e.message); }
   btn.disabled = false; btn.textContent = "Create App";
 };
 
 $("btnCopyKey").onclick = () => {
   const k = $("apiKey").value;
-  if (!k || k.startsWith("press")) return toast("Create an app first to get an API key");
+  if (!k || k.startsWith("create")) return toast("Create an app first to get an API key");
   navigator.clipboard.writeText(k).then(() => toast("API key copied", "ok")).catch(() => toast("Copy failed"));
 };
 
+/* ---------------- ingest text ---------------- */
 $("btnIngest").onclick = async () => {
   if (!state.appId) return toast("Create or select an app first");
   const text = $("docText").value.trim();
   const uri = $("srcUri").value.trim();
   if (!text && !uri) return toast("Paste document text or provide a source URI");
   const btn = $("btnIngest");
-  btn.disabled = true; btn.textContent = "Embedding & indexing…";
+  btn.disabled = true; btn.textContent = "Indexing…";
   $("ingestResult").textContent = "";
   try {
     const r = await api("/ingest/" + state.appId, {
@@ -343,14 +544,159 @@ $("btnIngest").onclick = async () => {
       headers: { "X-API-Key": state.apiKey },
       body: JSON.stringify({ text, source_uri: uri || null })
     });
-    $("ingestResult").innerHTML = r.skipped
-      ? "⏭ skipped (deduplication — content unchanged)"
-      : `✓ ${r.chunks_created} chunks indexed`;
+    $("ingestResult").innerHTML = r.skipped ? "⏭ skipped (content unchanged)" : `✓ ${r.chunks_created} chunks indexed`;
     toast(r.message, r.skipped ? "error" : "ok");
   } catch (e) { toast(e.message); }
   btn.disabled = false; btn.textContent = "Embed & Index";
 };
 
+/* ---------------- files: upload with progress ---------------- */
+$("btnUpload").onclick = () => $("fileInput").click();
+$("fileInput").onchange = (e) => uploadFiles(e.target.files);
+
+function uploadFiles(fileList) {
+  const files = [...(fileList || [])];
+  const inp = $("fileInput");
+  inp.value = "";
+  if (!state.appId) return toast("Create or select an app first");
+  if (!files.length) return;
+
+  const fd = new FormData();
+  for (const f of files) fd.append("files", f, f.name);
+
+  const btn = $("btnUpload");
+  btn.disabled = true; btn.textContent = "Uploading…";
+  const progressBox = $("uploadProgress");
+
+  fetch("/apps/" + state.appId + "/files", { method: "POST", headers: { "X-API-Key": state.apiKey }, body: fd })
+    .then(async (res) => {
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.detail || res.statusText);
+      return d.jobs || [];
+    })
+    .then((jobs) => {
+      if (!jobs.length) { toast("No files uploaded"); return; }
+      const cards = [];
+      for (const j of jobs) {
+        const card = document.createElement("div");
+        card.className = "up-card";
+        card.dataset.job = j.job_id;
+        card.innerHTML = `
+          <div class="up-top">
+            <div class="grow">
+              <div class="fname">${esc(j.filename)}</div>
+              <div class="fmsg"></div>
+            </div>
+            <span class="fstatus queued">queued</span>
+          </div>
+          <div class="pbar"><i></i></div>`;
+        progressBox.prepend(card);
+        cards.push(card);
+      }
+      const active = cards.filter(c => c.dataset.job);
+      let remaining = active.length;
+      active.forEach(card => pollJob(card.dataset.job, card, () => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          btn.disabled = false; btn.textContent = "＋ Choose files to upload";
+          renderFiles();
+          setTimeout(() => { active.forEach(c => c.remove()); }, 1200);
+        }
+      }));
+    })
+    .catch((e) => {
+      btn.disabled = false; btn.textContent = "＋ Choose files to upload";
+      toast("Upload failed: " + e.message);
+    });
+}
+
+async function pollJob(jobId, card, done) {
+  const nameEl = card.querySelector(".fname");
+  const msgEl = card.querySelector(".fmsg");
+  const statusEl = card.querySelector(".fstatus");
+  const bar = card.querySelector(".pbar > i");
+  try {
+    const j = await api(`/apps/${state.appId}/files/jobs/${jobId}`, { headers: { "X-API-Key": state.apiKey } });
+    msgEl.textContent = j.message || "";
+    bar.style.width = (j.progress || 0) + "%";
+    statusEl.textContent = j.status;
+    statusEl.className = "fstatus " + j.status;
+    if (j.status === "done") {
+      statusEl.textContent = `✓ ${j.chunks_created || 0} chunks`;
+      statusEl.className = "fstatus done";
+      bar.style.width = "100%";
+      return done();
+    }
+    if (j.status === "error") {
+      statusEl.textContent = "error";
+      statusEl.className = "fstatus error";
+      msgEl.textContent = j.message || "Failed";
+      bar.style.width = "100%";
+      return done();
+    }
+    setTimeout(() => pollJob(jobId, card, done), 500);
+  } catch (e) {
+    statusEl.textContent = "error";
+    statusEl.className = "fstatus error";
+    msgEl.textContent = "Could not read progress: " + e.message;
+    return done();
+  }
+}
+
+/* ---------------- files: list + view + delete ---------------- */
+async function renderFiles() {
+  const list = $("filesList");
+  if (!state.appId) { list.innerHTML = '<div class="hint">Create or select an app to manage its files.</div>'; return; }
+  list.innerHTML = '<div class="hint">Loading files…</div>';
+  try {
+    const files = await api("/apps/" + state.appId + "/files", { headers: { "X-API-Key": state.apiKey } });
+    if (!files.length) { list.innerHTML = '<div class="hint">No files yet — upload above.</div>'; return; }
+    list.innerHTML = "";
+    for (const f of files) {
+      const div = document.createElement("div");
+      div.className = "file-item";
+      div.innerHTML = `
+        <div class="file-ico">${esc(f.file_type.slice(0, 3))}</div>
+        <div class="grow">
+          <div class="name">${esc(f.filename)}</div>
+          <div class="meta">${fmtBytes(f.size_bytes)} · ${f.chunks} chunk${f.chunks === 1 ? "" : "s"}</div>
+        </div>
+        <button class="btn sm danger" title="Delete this file & its chunks">✕</button>`;
+      div.querySelector(".btn.danger").onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`Delete file "${f.filename}" from this app's index?`)) return;
+        try {
+          await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
+          toast("File deleted", "ok");
+          renderFiles();
+        } catch (e) { toast("Delete failed: " + e.message); }
+      };
+      div.onclick = () => viewFile(f.id);
+      list.appendChild(div);
+    }
+  } catch (e) { list.innerHTML = '<div class="hint">Failed to load files: ' + esc(e.message) + '</div>'; }
+}
+
+async function viewFile(docId) {
+  $("scrim").classList.add("open");
+  $("mvTitle").textContent = "Loading…";
+  $("mvBody").innerHTML = '<div class="hint">Loading content…</div>';
+  try {
+    const d = await api(`/apps/${state.appId}/files/${docId}/content`, { headers: { "X-API-Key": state.apiKey } });
+    $("mvTitle").textContent = d.filename;
+    if (!d.chunks || !d.chunks.length) {
+      $("mvBody").innerHTML = '<div class="hint">No chunks for this document.</div>';
+      return;
+    }
+    $("mvBody").innerHTML = d.chunks.map(c => `<div class="chunk"><div class="ctag">CHUNK ${c.chunk_index + 1}</div>${esc(c.content)}</div>`).join("");
+  } catch (e) {
+    $("mvBody").innerHTML = '<div class="hint">Failed to load content: ' + esc(e.message) + '</div>';
+  }
+}
+$("mvClose").onclick = () => $("scrim").classList.remove("open");
+$("scrim").addEventListener("click", (e) => { if (e.target === $("scrim")) $("scrim").classList.remove("open"); });
+
+/* ---------------- chat ---------------- */
 function addMsg(html, cls) {
   const m = document.createElement("div");
   m.className = "msg " + cls;
@@ -366,7 +712,7 @@ async function sendQuery() {
   if (!state.appId) { toast("Create or select an app first"); return; }
   $("queryInput").value = "";
   addMsg(esc(q), "user");
-  const pending = addMsg('<span class="loading-dots">Thinking… reranking & generating (free LLM, can take up to a minute)</span>', "bot");
+  const pending = addMsg('<span class="loading-dots">Thinking… searching & generating</span>', "bot");
   const btn = $("btnSend");
   btn.disabled = true;
   try {
@@ -376,28 +722,24 @@ async function sendQuery() {
       body: JSON.stringify({ query: q })
     });
     pending.querySelector(".loading-dots").remove();
-    const s = d.answer;
     const sourcesHtml = (d.sources && d.sources.length) ? `
       <div class="sources">
         <details>
           <summary>${d.sources.length} source chunk${d.sources.length > 1 ? "s" : ""} used</summary>
           ${d.sources.map((src, i) => `
-            <div class="src">
-              <b>[${i + 1}]</b> <span class="uri">${esc(src.document_source || "no-uri")}</span> · score ${Number(src.score).toFixed(2)}
-              <div class="src-text">${esc(src.content)}</div>
-            </div>`).join("")}
+            <div class="src"><b>[${i + 1}]</b> <span class="uri">${esc(src.document_source || "no-uri")}</span> · score ${Number(src.score).toFixed(2)}
+              <div class="src-text">${esc(src.content)}</div></div>`).join("")}
         </details>
       </div>` : "";
     const meta = `
       <div class="meta">
-        <span class="tag">${d.cached ? "cache hit" : "fresh"}</span>
+        <span class="tag">${d.cached ? "cache" : "fresh"}</span>
         <span class="tag">${(d.usage.latency_ms / 1000).toFixed(1)}s</span>
-        <span class="tag">${d.usage.tokens_in} in / ${d.usage.tokens_out} out</span>
         <span class="tag">${d.usage.chunks_used} chunks</span>
-        ${d.tool_calls && d.tool_calls.length ? `<span class="tag amber">agentic: ${esc(d.tool_calls.join("; "))}</span>` : ""}
+        ${d.tool_calls && d.tool_calls.length ? `<span class="tag">agentic: ${esc(d.tool_calls.join("; "))}</span>` : ""}
       </div>`;
     pending.classList.remove("bot");
-    pending.innerHTML = esc(s) + meta + sourcesHtml;
+    pending.innerHTML = esc(d.answer) + meta + sourcesHtml;
   } catch (e) {
     pending.remove();
     toast("Query failed: " + e.message);
@@ -405,28 +747,31 @@ async function sendQuery() {
   }
   btn.disabled = false;
 }
-
 $("btnSend").onclick = sendQuery;
 $("queryInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendQuery(); }
 });
 
-function addMsg(html, cls) {
-  const m = document.createElement("div");
-  m.className = "msg " + cls;
-  m.innerHTML = html;
-  $("messages").appendChild(m);
-  $("messages").scrollTop = $("messages").scrollHeight;
-  return m;
+function storedMsg(m) {
+  if (m.role === "user") { addMsg(esc(m.content), "user"); return; }
+  const sources = m.sources || [];
+  const srcHtml = sources.length ? `
+    <div class="sources">
+      <details>
+        <summary>${sources.length} source chunk${sources.length > 1 ? "s" : ""}</summary>
+        ${sources.map((s, i) => `<div class="src"><b>[${i + 1}]</b> <span class="uri">${esc(s.source || "no-uri")}</span> · score ${Number(s.score).toFixed(2)}</div>`).join("")}
+      </details>
+    </div>` : "";
+  addMsg(esc(m.content) + srcHtml, "bot");
 }
 
 async function loadConversation() {
-  $("chatTitle").textContent = currentApp ? currentApp.name : "";
+  $("chatTitle").innerHTML = state.appName ? esc(state.appName) + ' <span class="muted">· chat</span>' : "Ask your data";
   if (!state.appId) {
-    $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Create or select an app, then ask questions. Answers come from your own data with cited sources.</div>`;
+    $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Create or select an app, add files or paste text, then ask questions.</div>`;
     return;
   }
-  $("messages").innerHTML = `<div class="empty"><span class="loading-dots">Loading this app's conversation…</span></div>`;
+  $("messages").innerHTML = `<div class="empty"><span class="loading-dots">Loading this app's conversation</span></div>`;
   try {
     const d = await api("/apps/" + state.appId + "/conversation", { headers: { "X-API-Key": state.apiKey } });
     const msgs = d.messages || [];
@@ -451,26 +796,15 @@ $("btnClearChat").onclick = async () => {
   } catch (e) { toast("Clear failed: " + e.message); }
 };
 
-function storedMsg(m) {
-  if (m.role === "user") { addMsg(esc(m.content), "user"); return; }
-  const sources = m.sources || [];
-  const srcHtml = sources.length ? `
-    <div class="sources">
-      <details>
-        <summary>${sources.length} source chunk${sources.length > 1 ? "s" : ""}</summary>
-        ${sources.map((s, i) => `
-          <div class="src"><b>[${i + 1}]</b> <span class="uri">${esc(s.source || "no-uri")}</span> · score ${Number(s.score).toFixed(2)}</div>
-        `).join("")}
-      </details>
-    </div>` : "";
-  addMsg(esc(m.content) + sourcesHtml, "bot");
-}
-
+/* ---------------- init ---------------- */
 (async function init() {
+  initTheme();
+  initSidebar();
   await refreshHealth();
   await loadApps();
   const saved = localStorage.getItem("rag_app");
   if (saved) { try { await selectApp(saved); } catch {} }
+  renderFiles();
 })();
 setInterval(refreshHealth, 30000);
 </script>
