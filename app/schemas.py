@@ -136,3 +136,35 @@ class DailyStat(BaseModel):
 class StatsResponse(BaseModel):
     app_id: UUID
     daily_stats: List[DailyStat]
+
+
+# Files Schemas (per-app uploaded documents)
+class FileResponse(BaseModel):
+    id: UUID
+    filename: str
+    file_type: str
+    size_bytes: Optional[int] = None
+    chunks: int = 0
+    source_uri: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Conversation Schemas (per-app chat messages)
+class MessageResponse(BaseModel):
+    id: int
+    role: str
+    content: str
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    meta: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ConversationResponse(BaseModel):
+    app_id: UUID
+    messages: List[MessageResponse]

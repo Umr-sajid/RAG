@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.3.0 — Per-app files & conversation, app deletion (2026-08-05)
+
+### New
+- **File uploads (PDF | DOCX | TXT)**: per-app file upload with local text extraction and automatic OCR fallback for scanned PDFs (poppler `pdftotext` for native text + per-page `pdf2image`/`pytesseract` OCR when a page yields little text). Uploaded files are chunked and embedded, retrievable from that app's queries.
+- **Per-file delete**: each uploaded file shows in the app's Files panel with a delete button; deleting removes the document and its chunks from only that app's index.
+- **Per-app conversation history**: user + assistant messages (with cited sources) are persisted per app in a new `messages` table and loaded when you switch apps — switching apps no longer shows another app's chat.
+- **App deletion in the UI**: each app in the list has a delete button (confirm dialog) that removes the app, its documents, chunks, files and chat via the existing cascading `DELETE /apps/{id}`.
+
+### Changed
+- `app/routers/files.py`: new `POST/GET/DELETE /apps/{app_id}/files` endpoints (multipart upload, per-app isolation, 415/413/422 handling).
+- `app/routers/conversation.py`: new `GET/DELETE /apps/{app_id}/conversation` endpoints.
+- `app/routers/query.py`: every answer path (greeting, cache hit, closest-match, structured lookup, RAG) now persists user + bot messages with the sources actually pulled.
+- `app/services/fileparser.py`: new PDF/DOCX/TXT extraction with OCR fallback (25 MB limit).
+- `app/services/indexing.py`: shared `index_text` used by both ingest and file upload.
+- `schema.sql` + `app/main.py`: `messages` table created idempotently at startup.
+- `app/static/index.html`: app delete buttons, Files panel (upload/list/delete), per-app conversation loading + "Clear chat".
+
+### Notes
+- OCR requires `poppler-utils` + `tesseract-ocr` (system) and `pdf2image`/`pytesseract`/`pypdf`/`python-docx` (pip).
+
 ## v0.2.0 — Human-like reasoning (2026-08-04)
 
 ### New

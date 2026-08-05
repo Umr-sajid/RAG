@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import verify_api_key
 from app.config import get_settings
 from app.database import get_db, get_redis
-from app.models import App, UsageLog
+from app.models import App, Message, UsageLog
 from app.schemas import ChunkScore, QueryRequest, QueryResponse, SourceChunk, UsageInfo
 from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
@@ -362,6 +362,18 @@ async def _try_closest_match(
     return reply, source_chunks, used_chunk_ids
 
 
+def _sources_json(sources: List[SourceChunk]) -> List[dict]:
+    """Compact source list for conversation persistence (no heavy content)."""
+    return [
+        {
+            "chunk_id": str(s.chunk_id),
+            "score": round(float(s.score), 4),
+            "source": s.document_source,
+        }
+        for s in sources
+    ]
+
+
 def _fallback_answer(query: str, reranked: List[ChunkScore]) -> str:
     """Context-based fallback when the LLM is temporarily unavailable (e.g. rate-limited)."""
     if not reranked:
@@ -411,6 +423,8 @@ async def run_query(
             retrieved_chunk_ids=[],
         )
         db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=greeting, sources=[], meta={}))
         await db.commit()
         return QueryResponse(
             answer=greeting,
@@ -441,6 +455,14 @@ async def run_query(
             retrieved_chunk_ids=[s["chunk_id"] for s in cached_payload.get("sources", [])],
         )
         db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(
+            app_id=app.id,
+            role="bot",
+            content=cached_payload.get("answer", ""),
+            sources=cached_payload.get("sources", []),
+            meta={"cache_hit": True},
+        ))
         await db.commit()
 
         cached_payload["cached"] = True
@@ -462,6 +484,8 @@ async def run_query(
             retrieved_chunk_ids=used_chunk_ids,
         )
         db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=reply, sources=_sources_json(source_chunks), meta={}))
         await db.commit()
         return QueryResponse(
             answer=reply,
@@ -617,6 +641,8 @@ async def run_query(
         retrieved_chunk_ids=[str(s.chunk_id) for s in sources],
     )
     db.add(log_entry)
+    db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+    db.add(Message(app_id=app.id, role="bot", content=answer, sources=_sources_json(sources), meta={"tokens_in": tokens_in, "tokens_out": tokens_out}))
     await db.commit()
 
     return response_obj

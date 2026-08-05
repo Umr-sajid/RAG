@@ -13,3 +13,7 @@ python-dotenv
 tenacity
 python-multipart
 fastembed>=0.4
+pypdf
+python-docx
+pdf2image
+pytesseract

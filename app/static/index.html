@@ -40,6 +40,16 @@
   .app-item .name { font-weight: 600; font-size: 13px; }
   .app-item .meta { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
   .app-item .badge { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 99px; background: #1d334d; color: var(--accent); margin-left: 6px; vertical-align: middle; }
+  .app-item .row2 { display: flex; align-items: center; gap: 8px; }
+  .app-item .row2 .grow { flex: 1; min-width: 0; }
+  .app-del { background: transparent; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; flex: none; }
+  .app-del:hover { background: var(--red); color: #fff; }
+  .file-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; margin-bottom: 6px; background: var(--panel2); }
+  .file-item .grow { flex: 1; min-width: 0; }
+  .file-item .name { font-size: 12px; font-weight: 600; word-break: break-all; }
+  .file-item .meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .file-del { background: transparent; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer; flex: none; }
+  .file-del:hover { background: var(--red); color: #fff; }
   #chat { display: flex; flex-direction: column; height: 100%; }
   #messages { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
   .msg { max-width: 78%; padding: 11px 14px; border-radius: 12px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
@@ -114,10 +124,27 @@
         <div id="ingestResult" class="hint" style="margin-top:8px"></div>
       </div>
     </section>
+
+    <section class="panel">
+      <h2>4 · Files (Upload)</h2>
+      <div class="body">
+        <label>PDF / DOCX / TXT — scanned PDFs are OCR'd automatically</label>
+        <input type="file" id="fileInput" accept=".pdf,.docx,.txt">
+        <div style="margin-top:12px">
+          <button id="btnUpload" style="width:100%">Upload &amp; Index</button>
+        </div>
+        <div id="filesList" style="margin-top:10px"></div>
+      </div>
+    </section>
   </div>
 
   <section class="panel" id="chat">
-    <h2>3 · Ask</h2>
+    <h2>3 · Ask
+      <div style="float:right">
+        <span id="chatTitle" style="text-transform:none;letter-spacing:0;color:var(--text);margin-right:8px"></span>
+        <button class="secondary" id="btnClearChat" style="font-size:11px;padding:4px 10px">Clear chat</button>
+      </div>
+    </h2>
     <div id="messages">
       <div class="empty"><div class="big">🕮</div>Create or select an app, ingest a document, then ask questions.<br>Answers are generated from your own data with cited sources.</div>
     </div>
@@ -174,8 +201,16 @@ async function loadApps() {
     for (const a of apps) {
       const div = document.createElement("div");
       div.className = "app-item" + (state.appId === a.id ? " active" : "");
-      div.innerHTML = `<div class="name">${esc(a.name)}<span class="badge">${esc(a.mode)}</span></div><div class="meta">${a.id}</div>`;
+      div.innerHTML = `
+        <div class="row2">
+          <div class="grow">
+            <div class="name">${esc(a.name)}<span class="badge">${esc(a.mode)}</span></div>
+            <div class="meta">${a.id}</div>
+          </div>
+          <button class="app-del" title="Delete this app (files, chunks & chat removed)">✕</button>
+        </div>`;
       div.onclick = () => selectApp(a.id, a.name);
+      div.querySelector(".app-del").onclick = (ev) => { ev.stopPropagation(); deleteApp(a.id, a.name); };
       box.appendChild(div);
     }
   } catch (e) { box.innerHTML = '<div class="hint">Failed to load apps: ' + esc(e.message) + '</div>'; }
@@ -194,8 +229,81 @@ async function selectApp(id, nameHint) {
     if (nameHint) $("appName").value = nameHint;
     toast("App selected: " + a.name, "ok");
     loadApps();
+    renderFiles();
+    loadConversation();
   } catch (e) { toast(e.message); }
 }
+
+async function deleteApp(id, name) {
+  if (!confirm(`Delete app "${name}"?\n\nThis permanently removes its documents, chunks, files and chat history. This cannot be undone.`)) return;
+  try {
+    await fetch("/apps/" + id, { method: "DELETE", headers: { "X-API-Key": state.apiKey || "" } });
+    if (state.appId === id) {
+      state.appId = null; state.apiKey = null; currentApp = null;
+      $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
+      localStorage.removeItem("rag_app");
+      $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>App deleted. Create or select another app.</div>`;
+      $("filesList").innerHTML = "";
+      $("chatTitle").textContent = "";
+    }
+    toast("App deleted", "ok");
+    await loadApps();
+  } catch (e) { toast("Delete failed: " + e.message); }
+}
+
+async function renderFiles() {
+  const list = $("filesList");
+  if (!state.appId) { list.innerHTML = '<div class="hint">Create or select an app to manage its files.</div>'; return; }
+  list.innerHTML = '<div class="hint">Loading files…</div>';
+  try {
+    const files = await api("/apps/" + state.appId + "/files", { headers: { "X-API-Key": state.apiKey } });
+    if (!files.length) { list.innerHTML = '<div class="hint">No files yet — upload one above.</div>'; return; }
+    list.innerHTML = "";
+    for (const f of files) {
+      const div = document.createElement("div");
+      div.className = "file-item";
+      const kb = f.size_bytes != null ? (f.size_bytes / 1024).toFixed(1) + " KB · " : "";
+      div.innerHTML = `
+        <div class="grow">
+          <div class="name">${esc(f.filename)}</div>
+          <div class="meta">${esc(f.file_type)} · ${kb}${f.chunks} chunk${f.chunks === 1 ? "" : "s"}</div>
+        </div>
+        <button class="file-del" title="Delete this file & its chunks">✕</button>`;
+      div.querySelector(".file-del").onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`Delete file "${f.filename}" and remove it from this app's index?`)) return;
+        try {
+          await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
+          toast("File deleted", "ok");
+          renderFiles();
+        } catch (e) { toast("Delete failed: " + e.message); }
+      };
+      list.appendChild(div);
+    }
+  } catch (e) { list.innerHTML = '<div class="hint">Failed to load files: ' + esc(e.message) + '</div>'; }
+}
+
+$("btnUpload").onclick = async () => {
+  const inp = $("fileInput");
+  const file = inp.files && inp.files[0];
+  if (!file) return toast("Choose a file first");
+  if (!state.appId) return toast("Create or select an app first");
+  if (!/\.(pdf|docx|txt)$/i.test(file.name)) return toast("Only .pdf, .docx or .txt files are supported");
+  const btn = $("btnUpload"); btn.disabled = true; btn.textContent = "Uploading & indexing…";
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/apps/" + state.appId + "/files", {
+      method: "POST", headers: { "X-API-Key": state.apiKey }, body: fd
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || res.statusText);
+    toast(`Uploaded "${file.name}" — ${d.chunks_created} chunk(s) indexed`, "ok");
+    inp.value = "";
+    renderFiles();
+  } catch (e) { toast("Upload failed: " + e.message); }
+  btn.disabled = false; btn.textContent = "Upload & Index";
+};
 
 $("btnCreateApp").onclick = async () => {
   const name = $("appName").value.trim();
@@ -302,6 +410,61 @@ $("btnSend").onclick = sendQuery;
 $("queryInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendQuery(); }
 });
+
+function addMsg(html, cls) {
+  const m = document.createElement("div");
+  m.className = "msg " + cls;
+  m.innerHTML = html;
+  $("messages").appendChild(m);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return m;
+}
+
+async function loadConversation() {
+  $("chatTitle").textContent = currentApp ? currentApp.name : "";
+  if (!state.appId) {
+    $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Create or select an app, then ask questions. Answers come from your own data with cited sources.</div>`;
+    return;
+  }
+  $("messages").innerHTML = `<div class="empty"><span class="loading-dots">Loading this app's conversation…</span></div>`;
+  try {
+    const d = await api("/apps/" + state.appId + "/conversation", { headers: { "X-API-Key": state.apiKey } });
+    const msgs = d.messages || [];
+    $("messages").innerHTML = "";
+    if (!msgs.length) {
+      $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>No conversation yet for this app. Ask a question below.</div>`;
+      return;
+    }
+    for (const m of msgs) storedMsg(m);
+  } catch (e) {
+    $("messages").innerHTML = `<div class="empty">Failed to load conversation: ${esc(e.message)}</div>`;
+  }
+}
+
+$("btnClearChat").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  if (!confirm("Clear this app's chat history?")) return;
+  try {
+    await fetch("/apps/" + state.appId + "/conversation", { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
+    $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Conversation cleared. Ask a question below.</div>`;
+    toast("Chat cleared", "ok");
+  } catch (e) { toast("Clear failed: " + e.message); }
+};
+
+function storedMsg(m) {
+  if (m.role === "user") { addMsg(esc(m.content), "user"); return; }
+  const sources = m.sources || [];
+  const srcHtml = sources.length ? `
+    <div class="sources">
+      <details>
+        <summary>${sources.length} source chunk${sources.length > 1 ? "s" : ""}</summary>
+        ${sources.map((s, i) => `
+          <div class="src"><b>[${i + 1}]</b> <span class="uri">${esc(s.source || "no-uri")}</span> · score ${Number(s.score).toFixed(2)}</div>
+        `).join("")}
+      </details>
+    </div>` : "";
+  addMsg(esc(m.content) + sourcesHtml, "bot");
+}
 
 (async function init() {
   await refreshHealth();

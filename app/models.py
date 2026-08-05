@@ -138,3 +138,27 @@ class UsageLog(Base):
     )
 
     app: Mapped[Optional["App"]] = relationship("App", back_populates="usage_logs")
+
+
+class Message(Base):
+    """Per-app conversation message stored in the database.
+
+    Each app has its own conversation; a message records the retrieved sources
+    (the actual data pulled for that query) so per-app chat + provenance is kept.
+    """
+
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    app_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(VARCHAR(10), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sources: Mapped[Any] = mapped_column(JSONB, default=list)
+    meta: Mapped[Any] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    app: Mapped["App"] = relationship("App", backref="messages")

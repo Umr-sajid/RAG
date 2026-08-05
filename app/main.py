@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.database import close_redis, engine, get_redis
-from app.routers import apps, ingest, query, stats
+from app.routers import apps, conversation, files, ingest, query, stats
 
 # Configure Logging
 logging.basicConfig(
@@ -31,6 +31,27 @@ async def lifespan(app: FastAPI):
         logger.info("PostgreSQL Database connection pool initialized successfully.")
     except Exception as e:
         logger.warning("PostgreSQL connection check failed during startup: %s", e)
+
+    try:
+        # Ensure per-app conversation table exists (idempotent; safe for existing DBs)
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS messages (
+                    id         BIGSERIAL PRIMARY KEY,
+                    app_id     UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+                    role       VARCHAR(10) NOT NULL,
+                    content    TEXT NOT NULL,
+                    sources    JSONB DEFAULT '[]'::jsonb,
+                    meta       JSONB DEFAULT '{}'::jsonb,
+                    created_at TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_messages_app_created ON messages(app_id, id)"
+            ))
+        logger.info("messages table ready.")
+    except Exception as e:
+        logger.warning("Could not ensure messages table: %s", e)
 
     try:
         redis = await get_redis()
@@ -66,6 +87,8 @@ app.add_middleware(
 # Register API Routers
 app.include_router(apps.router)
 app.include_router(ingest.router)
+app.include_router(files.router)
+app.include_router(conversation.router)
 app.include_router(query.router)
 app.include_router(stats.router)
 

@@ -120,3 +120,20 @@ CREATE TABLE IF NOT EXISTS usage_logs (
 
 CREATE INDEX IF NOT EXISTS idx_usage_logs_app_created
     ON usage_logs(app_id, created_at);
+
+-- ============================================================
+-- Messages table: per-app conversation history
+-- (role user/bot, content, retrieved sources, meta) - isolated per app
+-- ============================================================
+CREATE TABLE IF NOT EXISTS messages (
+    id          BIGSERIAL PRIMARY KEY,
+    app_id      UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    role        VARCHAR(10) NOT NULL,
+    content     TEXT NOT NULL,
+    sources     JSONB DEFAULT '[]'::jsonb,
+    meta        JSONB DEFAULT '{}'::jsonb,
+    created_at  TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_app_created
+    ON messages(app_id, id);
