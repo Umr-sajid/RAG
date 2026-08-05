@@ -1,4 +1,9 @@
-"""Router for per-app file upload (multi-file, async w/ progress), list, content, delete."""
+"""Router for per-app file upload (multi-file, async w/ progress), list, content, delete.
+
+File management is a console-level operation (like app create/list/delete) and
+does not require the tenant's runtime API key — that key protects the
+query/ingest endpoints, not the management UI.
+"""
 
 import asyncio
 import logging
@@ -10,7 +15,6 @@ from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import verify_api_key
 from app.database import async_session_factory, get_db, get_redis
 from app.models import App, Chunk, Document
 from app.schemas import FileContentResponse, FileResponse, UploadJob, UploadJobsResponse
@@ -31,17 +35,30 @@ router = APIRouter(prefix="/apps", tags=["Files"])
 NOT_FOUND = "File not found in this app."
 
 
+async def _get_app(app_id: UUID, db: AsyncSession) -> App:
+    app = (
+        await db.execute(select(App).where(App.id == app_id))
+    ).scalar_one_or_none()
+    if not app:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"App with ID '{app_id}' not found.",
+        )
+    return app
+
+
 @router.post("/{app_id}/files", response_model=UploadJobsResponse, status_code=status.HTTP_202_ACCEPTED)
 async def upload_files(
     app_id: UUID,
     files: List[UploadFile] = File(...),
-    app: App = Depends(verify_api_key),
+    db: AsyncSession = Depends(get_db),
 ):
     """Upload one or more PDF/DOCX/TXT files and index them into THIS app.
 
     Processing runs in the background; each file gets a job_id you can poll via
     ``GET /apps/{app_id}/files/jobs/{job_id}`` to report chunking/embedding progress.
     """
+    await _get_app(app_id, db)  # 404 if the app does not exist
     store = get_progress_store()
     jobs: List[UploadJob] = []
 
@@ -61,7 +78,7 @@ async def upload_files(
         elif not data.strip():
             invalid_reason = "Uploaded file is empty."
 
-        await store.start(str(job_id), filename, {"app_id": str(app.id)})
+        await store.start(str(job_id), filename, {"app_id": str(app_id)})
 
         if invalid_reason:
             await store.update(
@@ -75,7 +92,7 @@ async def upload_files(
         else:
             reporter = ProgressReporter(store, str(job_id), filename)
             asyncio.create_task(
-                _process_file_upload(job_id, app.id, filename, data, reporter)
+                _process_file_upload(job_id, app_id, filename, data, reporter)
             )
 
         job = await store.get(str(job_id))
@@ -138,11 +155,10 @@ async def _process_file_upload(
 async def get_upload_job(
     app_id: UUID,
     job_id: UUID,
-    app: App = Depends(verify_api_key),
 ):
     """Return the current progress of an upload job."""
     job = await get_progress_store().get(str(job_id))
-    if not job or job.get("app_id") != str(app.id):
+    if not job or job.get("app_id") != str(app_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job not found (may have expired or never existed for this app).",
@@ -153,10 +169,10 @@ async def get_upload_job(
 @router.get("/{app_id}/files", response_model=List[FileResponse])
 async def list_files(
     app_id: UUID,
-    app: App = Depends(verify_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     """List files belonging ONLY to this app."""
+    app = await _get_app(app_id, db)
     stmt = (
         select(
             Document.id,
@@ -193,10 +209,10 @@ async def list_files(
 async def get_file_content(
     app_id: UUID,
     doc_id: UUID,
-    app: App = Depends(verify_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     """Return THIS app's file content reassembled from its chunks (in order)."""
+    app = await _get_app(app_id, db)
     stmt = select(Document).where(Document.id == doc_id, Document.app_id == app.id)
     document = (await db.execute(stmt)).scalar_one_or_none()
     if not document:
@@ -223,11 +239,11 @@ async def get_file_content(
 async def delete_file(
     app_id: UUID,
     doc_id: UUID,
-    app: App = Depends(verify_api_key),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ):
     """Delete a file/document AND its chunks from THIS app only."""
+    app = await _get_app(app_id, db)
     stmt = select(Document).where(
         Document.id == doc_id, Document.app_id == app.id
     )
