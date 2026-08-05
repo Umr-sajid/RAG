@@ -80,17 +80,51 @@
     background: var(--bg);
   }
 
-  /* ---------- sidebar panels ---------- */
-  .card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
-  .card > .head {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 12px; cursor: pointer; user-select: none;
-    font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
+/* ---------- sidebar ---------- */
+  .sidebar {
+    width: 300px; flex: none;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px;
+    transition: width .18s ease;
   }
-  .card > .head .chev { transition: transform .15s; font-size: 10px; }
-  .card.collapsed > .head .chev { transform: rotate(-90deg); }
-  .card.collapsed > .body { display: none; }
-  .card > .body { padding: 12px; border-top: 1px solid var(--border); }
+  main.sidebar-collapsed .sidebar { width: 0; padding: 0; border-right: none; overflow: hidden; }
+
+  .sb-app {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface);
+    flex: none;
+  }
+  .sb-app .logo {
+    width: 32px; height: 32px; flex: none; border-radius: 9px;
+    background: var(--accent); color: var(--accent-text);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 13px;
+  }
+  .sb-app .grow { flex: 1; min-width: 0; }
+  .sb-app .aname { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sb-app .alabel { font-size: 10px; color: var(--muted); }
+
+  .sbtabs { display: flex; gap: 6px; flex: none; }
+  .sbtabs .tab {
+    flex: 1; padding: 8px 0; text-align: center;
+    border-radius: 9px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted);
+    font-size: 12px; font-weight: 600;
+  }
+  .sbtabs .tab:hover { border-color: var(--muted); color: var(--text); }
+  .sbtabs .tab.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+  .sb-page { display: none; overflow: hidden; }
+  .sb-page.active { display: block; }
+  .page-title {
+    font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
+    color: var(--muted); margin: 2px 2px 10px;
+  }
 
   label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; }
   label:first-child { margin-top: 0; }
@@ -274,54 +308,63 @@
 
   <!-- ============ SIDEBAR ============ -->
   <aside class="sidebar" id="sidebar">
-    <!-- App -->
-    <section class="card">
-      <div class="head" data-collapse="appCard">App <span class="chev">▼</span></div>
-      <div class="body" id="appCard">
-        <input type="text" id="appName" placeholder="App name, e.g. gym" list="appList">
-        <datalist id="appList"></datalist>
-        <div style="margin-top:10px" class="row">
-          <button class="btn primary grow" id="btnCreateApp">Create App</button>
-        </div>
-        <label>Select an app</label>
-        <div id="appListBox"></div>
-        <div class="divider"></div>
-        <label>App ID</label>
-        <input type="text" id="appId" readonly placeholder="—">
-        <label>API Key</label>
-        <div class="row">
-          <input type="text" id="apiKey" readonly placeholder="—" class="grow" style="font-family:ui-monospace,monospace;font-size:11px">
-          <button class="btn sm" id="btnCopyKey" title="Copy">Copy</button>
-        </div>
+    <div class="sb-app">
+      <div class="logo">R</div>
+      <div class="grow">
+        <div class="aname" id="sbAppName">No app selected</div>
+        <div class="alabel" id="sbAppSub">select or create an app</div>
       </div>
-    </section>
+    </div>
 
-    <!-- Ingest -->
-    <section class="card">
-      <div class="head" data-collapse="ingestCard">Ingest Text <span class="chev">▼</span></div>
-      <div class="body" id="ingestCard">
-        <input type="text" id="srcUri" placeholder="Source URI (optional)">
-        <textarea id="docText" placeholder="Paste document text here. Markdown headings &amp; tables are chunked automatically."></textarea>
-        <div style="margin-top:10px">
-          <button class="btn primary block" id="btnIngest">Embed &amp; Index</button>
-        </div>
-        <div id="ingestResult" class="hint"></div>
-      </div>
-    </section>
+    <nav class="sbtabs">
+      <button class="tab active" data-tab="apps">Apps</button>
+      <button class="tab" data-tab="embed">Embed</button>
+      <button class="tab" data-tab="files">Files</button>
+    </nav>
 
-    <!-- Files -->
-    <section class="card">
-      <div class="head" data-collapse="filesCard">Files <span class="chev">▼</span></div>
-      <div class="body" id="filesCard">
-        <input type="file" id="fileInput" multiple accept=".pdf,.docx,.txt" style="display:none">
-        <label>Upload PDF · DOCX · TXT (multi-file, OCR for scans)</label>
-        <button class="btn block" id="btnUpload">＋ Choose files to upload</button>
-        <div id="uploadProgress" style="margin-top:10px"></div>
-        <div class="divider"></div>
-        <label>Files in this app</label>
-        <div id="filesList"></div>
+    <!-- Apps page -->
+    <div class="sb-page active" id="page-apps">
+      <div class="page-title">Apps</div>
+      <input type="text" id="appName" placeholder="New app name, e.g. gym" list="appList">
+      <datalist id="appList"></datalist>
+      <div style="margin-top:10px" class="row">
+        <button class="btn primary grow" id="btnCreateApp">Create App</button>
       </div>
-    </section>
+      <div class="page-title" style="margin-top:16px">Select an app</div>
+      <div id="appListBox"></div>
+      <div class="page-title" style="margin-top:16px">Credentials</div>
+      <label>App ID</label>
+      <input type="text" id="appId" readonly placeholder="—">
+      <label>API Key</label>
+      <div class="row">
+        <input type="text" id="apiKey" readonly placeholder="—" class="grow" style="font-family:ui-monospace,monospace;font-size:11px">
+        <button class="btn sm" id="btnCopyKey" title="Copy">Copy</button>
+      </div>
+    </div>
+
+    <!-- Embed page -->
+    <div class="sb-page" id="page-embed">
+      <div class="page-title">Embed text</div>
+      <label>Source URI (optional)</label>
+      <input type="text" id="srcUri" placeholder="e.g. docs/onboarding.md">
+      <label>Text content</label>
+      <textarea id="docText" placeholder="Paste document text. Markdown headings &amp; tables are chunked automatically."></textarea>
+      <div style="margin-top:10px">
+        <button class="btn primary block" id="btnIngest">Embed &amp; Index</button>
+      </div>
+      <div id="ingestResult" class="hint"></div>
+    </div>
+
+    <!-- Files page -->
+    <div class="sb-page" id="page-files">
+      <div class="page-title">Upload files</div>
+      <input type="file" id="fileInput" multiple accept=".pdf,.docx,.txt" style="display:none">
+      <label>PDF · DOCX · TXT (multi-file · OCR for scans)</label>
+      <button class="btn block" id="btnUpload">＋ Choose files to upload</button>
+      <div id="uploadProgress" style="margin-top:12px"></div>
+      <div class="page-title" style="margin-top:18px">Files in this app</div>
+      <div id="filesList"></div>
+    </div>
   </aside>
 
   <!-- ============ CHAT ============ -->
@@ -419,13 +462,20 @@ function initSidebar() {
   } else if (saved === "1") setSidebar(true);
 }
 
-/* accordion cards */
-document.querySelectorAll(".card > .head").forEach(h => {
-  h.addEventListener("click", () => {
-    const card = h.parentElement;
-    card.classList.toggle("collapsed");
-  });
+/* accordion-free: sidebar tabs switch between pages */
+function setSidebarTab(tab) {
+  document.querySelectorAll(".sbtabs .tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+  document.querySelectorAll(".sb-page").forEach(p => p.classList.toggle("active", p.id === "page-" + tab));
+  localStorage.setItem("rag_tab", tab);
+}
+document.querySelectorAll(".sbtabs .tab").forEach(t => {
+  t.addEventListener("click", () => setSidebarTab(t.dataset.tab));
 });
+
+function updateAppBadge() {
+  $("sbAppName").textContent = state.appName || "No app selected";
+  $("sbAppSub").textContent = state.appName ? "app " + String(state.appId).slice(0, 8) + "…" : "select or create an app";
+}
 
 /* ---------------- health ---------------- */
 async function refreshHealth() {
@@ -478,6 +528,7 @@ async function selectApp(id, nameHint) {
     if (nameHint) $("appName").value = nameHint;
     toast("App selected: " + a.name, "ok", 2200);
     loadApps();
+    updateAppBadge();
     renderFiles();
     loadConversation();
     if (isMobile()) setSidebar(true);
@@ -496,6 +547,7 @@ async function deleteApp(id, name) {
       $("filesList").innerHTML = "";
       $("uploadProgress").innerHTML = "";
       $("chatTitle").textContent = "Ask your data";
+      updateAppBadge();
     }
     toast("App deleted", "ok");
     await loadApps();
@@ -517,6 +569,7 @@ $("btnCreateApp").onclick = async () => {
     $("appName").value = a.name;
     toast("App '" + a.name + "' created — API key generated", "ok");
     await loadApps();
+    updateAppBadge();
     loadConversation();
     renderFiles();
   } catch (e) { toast(e.message); }
@@ -802,6 +855,9 @@ $("btnClearChat").onclick = async () => {
   initSidebar();
   await refreshHealth();
   await loadApps();
+  updateAppBadge();
+  const savedTab = localStorage.getItem("rag_tab");
+  if (savedTab) setSidebarTab(savedTab);
   const saved = localStorage.getItem("rag_app");
   if (saved) { try { await selectApp(saved); } catch {} }
   renderFiles();
