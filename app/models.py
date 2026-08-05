@@ -61,6 +61,9 @@ class App(Base):
     usage_logs: Mapped[List["UsageLog"]] = relationship(
         "UsageLog", back_populates="app"
     )
+    messages: Mapped[List["Message"]] = relationship(
+        "Message", back_populates="app", cascade="all, delete-orphan"
+    )
 
 
 class Document(Base):
@@ -161,4 +164,4 @@ class Message(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    app: Mapped["App"] = relationship("App", backref="messages")
+    app: Mapped["App"] = relationship("App", back_populates="messages")
