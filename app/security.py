@@ -60,7 +60,9 @@ def check_admin_credentials(username: str, password: str) -> bool:
 
 async def is_authenticated(request: Request) -> bool:
     s = get_settings()
-    token = request.cookies.get(COOKIE_NAME)
+    # Accept the session via cookie (browser) or X-Console-Token header (mobile
+    # browsers that drop HttpOnly cookies on plain-HTTP/IP connections).
+    token = request.cookies.get(COOKIE_NAME) or request.headers.get("X-Console-Token")
     if not token:
         return False
     return verify_session_token(token, s.AUTH_SECRET, s.ADMIN_USERNAME)

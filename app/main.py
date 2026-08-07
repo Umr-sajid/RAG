@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app.database import close_redis, engine, get_redis
 from app.routers import apps, auth, conversation, files, ingest, query, stats
-from app.security import is_authenticated, require_admin
+from app.security import require_admin
 
 # Configure Logging
 logging.basicConfig(
@@ -116,9 +116,13 @@ async def login_page():
 
 @app.get("/ui", include_in_schema=False)
 async def ui_page(request: Request):
-    """Console UI - only served with a valid session; otherwise redirect to login."""
-    if not await is_authenticated(request):
-        return RedirectResponse("/login")
+    """Serve the console SPA shell.
+
+    The shell contains no app/file/data and is not sensitive. Authentication is
+    enforced in the browser (login state persisted via token) AND on every
+    console/management API endpoint server-side, so nothing gated can be reached
+    without a valid session.
+    """
     return FileResponse(_STATIC_DIR / "index.html", media_type="text/html")
 
 

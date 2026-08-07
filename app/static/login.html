@@ -80,6 +80,8 @@
         try { d = (await res.json()).detail || d; } catch {}
         throw new Error(d);
       }
+      const data = await res.json();
+      localStorage.setItem("rag_admin_token", data.token || "");
       location.href = "/ui";
     } catch (ex) {
       err.textContent = ex.message || "Sign in failed.";

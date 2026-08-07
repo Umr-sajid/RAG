@@ -447,8 +447,13 @@ async function copyText(text) {
   if (!ok) throw new Error("execCommand failed");
 }
 
+function adminTokenHeader() {
+  const t = localStorage.getItem("rag_admin_token");
+  return t ? { "X-Console-Token": t } : {};
+}
+
 async function api(path, opts = {}) {
-  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  const headers = { "Content-Type": "application/json", ...adminTokenHeader(), ...(opts.headers || {}) };
   const res = await fetch(path, { ...opts, headers });
   if (!res.ok) {
     if (res.status === 401) { location.href = "/login"; throw new Error("Session expired — signing in again"); }
@@ -588,7 +593,7 @@ async function deleteApp(id, name) {
     "Delete app", "danger",
     async () => {
       try {
-        await fetch("/apps/" + id, { method: "DELETE" });
+        await fetch("/apps/" + id, { method: "DELETE", headers: adminTokenHeader() });
         if (state.appId === id) {
           state.appId = null; state.apiKey = null; state.appName = null;
           $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
@@ -651,6 +656,7 @@ $("btnRenameApp").onclick = async () => {
 
 $("btnLogout").onclick = async () => {
   try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+  localStorage.removeItem("rag_admin_token");
   location.href = "/login";
 };
 
@@ -699,7 +705,7 @@ function uploadFiles(fileList) {
   btn.disabled = true; btn.textContent = "Uploading…";
   const progressBox = $("uploadProgress");
 
-  fetch("/apps/" + state.appId + "/files", { method: "POST", headers: { "X-API-Key": state.apiKey }, body: fd })
+  fetch("/apps/" + state.appId + "/files", { method: "POST", headers: { ...adminTokenHeader(), "X-API-Key": state.apiKey }, body: fd })
     .then(async (res) => {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.detail || res.statusText);
@@ -801,7 +807,7 @@ async function renderFiles() {
           "Delete file", "danger",
           async () => {
             try {
-              await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE" });
+              await fetch("/apps/" + state.appId + "/files/" + f.id, { method: "DELETE", headers: adminTokenHeader() });
               toast("File deleted", "ok");
               renderFiles();
             } catch (e) { toast("Delete failed: " + e.message); }
@@ -950,7 +956,7 @@ $("btnClearChat").onclick = () => {
     "Clear chat", "primary",
     async () => {
       try {
-        await fetch("/apps/" + state.appId + "/conversation", { method: "DELETE", headers: { "X-API-Key": state.apiKey } });
+        await fetch("/apps/" + state.appId + "/conversation", { method: "DELETE", headers: { ...adminTokenHeader(), "X-API-Key": state.apiKey } });
         $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>Conversation cleared. Ask a question below.</div>`;
         toast("Chat cleared", "ok");
       } catch (e) { toast("Clear failed: " + e.message); }
@@ -960,6 +966,7 @@ $("btnClearChat").onclick = () => {
 
 /* ---------------- init ---------------- */
 (async function init() {
+  if (!localStorage.getItem("rag_admin_token")) { location.replace("/login"); return; }
   initTheme();
   initSidebar();
   await refreshHealth();

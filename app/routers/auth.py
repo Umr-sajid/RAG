@@ -40,7 +40,9 @@ async def login(body: LoginBody, response: Response):
         max_age=SESSION_MAX_AGE,
         path="/",
     )
-    return {"ok": True}
+    # Also return the raw token so the client can persist it (mobile browsers
+    # sometimes drop the cookie on plain-HTTP/IP, which caused random logouts).
+    return {"ok": True, "token": token}
 
 
 @router.post("/logout")
