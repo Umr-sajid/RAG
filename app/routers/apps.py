@@ -4,7 +4,7 @@ import secrets
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,22 +77,18 @@ async def get_app(app_id: UUID, db: AsyncSession = Depends(get_db)):
 async def update_app(
     app_id: UUID,
     payload: AppUpdate,
-    x_api_key: str = Header(..., alias="X-API-Key"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update tenant application configuration."""
+    """Update tenant application configuration (console-level management op).
+
+    Like create/list/delete, updates do not require the tenant's runtime API key.
+    """
     stmt = select(App).where(App.id == app_id)
     app = (await db.execute(stmt)).scalar_one_or_none()
     if not app:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
-        )
-
-    if app.api_key != x_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid X-API-Key for this application.",
         )
 
     update_data = payload.model_dump(exclude_unset=True)
