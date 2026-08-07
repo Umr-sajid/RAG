@@ -1,5 +1,6 @@
 """Generation service for RAG answer synthesis and context assembly."""
 
+import asyncio
 import logging
 from typing import List, Tuple
 
@@ -53,18 +54,15 @@ def build_context(
     return "".join(context_blocks).strip(), used_chunk_ids
 
 
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=8))
-async def generate_answer(
+@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=0.5, min=0.4, max=2))
+async def _generate_call(
     query: str,
     context: str,
-    max_tokens: int = 800,
-    app_name: str = "",
+    max_tokens: int,
+    app_name: str,
+    settings,
 ) -> dict:
-    """Generate synthesized answer from context using external OpenAI LLM call.
-
-    Returns dict with keys: answer, tokens_in, tokens_out.
-    """
-    settings = get_settings()
+    """Single (retried internally) LLM generation attempt."""
     client = openai.AsyncOpenAI(
         api_key=settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
         base_url=settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
@@ -75,6 +73,12 @@ async def generate_answer(
         "Answer the user's query using ONLY the provided source context below. "
         "Cite sources in brackets like [1], [2] where applicable. "
         "Write naturally and conversationally, like a store assistant talking to a customer. "
+        "CRITICAL ACCURACY RULES: "
+        "(1) Never invent product names, prices, or stock statuses. Use ONLY numbers and facts literally present in the context. "
+        "(2) When the query asks to compare items, find the closest/cheapest, or apply a budget/price limit, do the arithmetic yourself "
+        "using only the prices in the context and say exactly which items and prices you compared. "
+        "(3) If the item, its price, or a required comparison value is NOT present in the context, say the answer "
+        "cannot be determined from the available data instead of guessing. "
         "When a specific product/variant the user asked for is not in the catalog, say so plainly "
         "(e.g. \"We don't have the iPhone 14 Pro\") and, if a close alternative exists in the context, "
         "recommend it with its stock status (e.g. \"the closest model we have is the iPhone 14 — "
@@ -105,3 +109,30 @@ async def generate_answer(
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
     }
+
+
+async def generate_answer(
+    query: str,
+    context: str,
+    max_tokens: int = 800,
+    app_name: str = "",
+    timeout: float = 2.4,
+) -> dict:
+    """Generate synthesized answer from context using external OpenAI LLM call.
+
+    Total wall-clock time is capped at ``timeout`` seconds (including internal
+    retries) so a slow or rate-limited provider cannot stall the response; when
+    the budget is exceeded a TimeoutError is raised so the caller may serve a
+    fast context-based fallback instead of blocking for tens of seconds.
+
+    Returns dict with keys: answer, tokens_in, tokens_out.
+    """
+    settings = get_settings()
+    try:
+        return await asyncio.wait_for(
+            _generate_call(query, context, max_tokens, app_name, settings),
+            timeout=timeout,
+        )
+    except asyncio.TimeoutError:
+        logger.warning("Generation timed out after %.1fs; serving context fallback", timeout)
+        raise

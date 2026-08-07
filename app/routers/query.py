@@ -33,6 +33,63 @@ router = APIRouter(prefix="/query", tags=["Query Pipeline"])
 
 _LOOKUP_HINT_RE = re.compile(r"(price|cost|how much|worth|costs|pricing)\b", re.IGNORECASE)
 
+_CURRENCY_AMT_RE = re.compile(
+    r"\$\s*([\d][\d,]*(?:\.\d+)?)"
+    r"|\b([\d][\d,]*(?:\.\d+)?)\s*\$"
+    r"|\b([\d][\d,]*(?:\.\d+)?)\s*(?:usd|dollars?|bucks|inr|rs\.?|euros?|pounds?)\b",
+    re.IGNORECASE,
+)
+_BUDGET_INTENT_RE = re.compile(
+    r"\b(?:budget|under|below|less than|at most|max(?:imum)?|up to|within|ceiling|"
+    r"cap|limit|afford(?:able)?|spend(?:ing)?|cheap(?:er|est)?|closest|close to|"
+    r"only|around|about|range|for under)\b",
+    re.IGNORECASE,
+)
+_BUDGET_WORD_NUM_RE = re.compile(
+    r"\b(?:budget|under|below|less than|at most|max|maximum|up to|within|"
+    r"ceiling|limit|cap|afford(?:able)?|spend(?:ing)?|cheap(?:er|est)?|"
+    r"closest|only|around|about)\b[^.\n]{0,20}?([\d][\d,]*(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+_LINE_MONEY_RE = re.compile(
+    r"\$\s*([\d][\d,]*(?:\.\d+)?)|\b([\d][\d,]*(?:\.\d+)?)\s*\$", re.IGNORECASE
+)
+_STOCK_TRUE_RE = re.compile(r"\b(?:true|yes|y|in stock)\b", re.IGNORECASE)
+
+
+def _stock_flag_for_line(line: str) -> str:
+    """Determine stock status from the stock column value of a catalog row.
+
+    Uses the final pipe-delimited cell when it is a recognizable stock value so
+    bare digits inside prices (e.g. the 1 in '1,450$') can never be misread as
+    a TRUE flag. Falls back to whole-line word detection.
+    """
+    cols = [c.strip().lower() for c in line.split("|") if c.strip()]
+    if cols:
+        last = cols[-1]
+        if last in ("true", "yes", "y", "1", "in stock", "available"):
+            return "in stock"
+        if last in ("false", "no", "n", "0", "out of stock", "sold out", "unavailable"):
+            return "out of stock"
+    return "in stock" if _STOCK_TRUE_RE.search(line) else "out of stock"
+
+_STOCK_INTENT_RE = re.compile(
+    r"\b(in stock|available|in store|stock|sold out|inventory)\b", re.IGNORECASE
+)
+_CHEAPEST_INTENT_RE = re.compile(
+    r"\b(?:cheapest|most affordable|least expensive|lowest price|cheap|best value|cheaper|budget)\b",
+    re.IGNORECASE,
+)
+_QUERY_STOPWORDS = {
+    "what", "is", "the", "of", "and", "a", "an", "for", "are", "how", "much",
+    "price", "cost", "costs", "worth", "my", "do", "does", "you", "your", "can",
+    "get", "item", "i", "me", "tell", "about", "which", "who", "when", "where",
+    "why", "it", "its", "in", "on", "at", "to", "be", "with", "has", "have",
+    "this", "that", "stock", "available", "currently", "we", "sell", "selling",
+    "carry", "have", "need", "want", "like", "good", "best", "under", "budget",
+    "closest", "cheap", "cheapest", "sir", "please", "hi", "hey", "hello",
+}
+
 _GREETING_RE = re.compile(
     r"^(hi+|hey|hello+|howdy|yo|good\s?(morning|afternoon|evening)|"
     r"what('s| is) up|sup|namaste|salam|assalam\s?u\s?alaikum|hola|bonjour)"
@@ -362,6 +419,321 @@ async def _try_closest_match(
     return reply, source_chunks, used_chunk_ids
 
 
+def _to_amount(s: str) -> Optional[float]:
+    """Parse a raw amount string ('4,070', '6000') into a float; None on failure."""
+    if not s:
+        return None
+    try:
+        return float(s.replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def _detect_budget(query: str) -> Optional[float]:
+    """Extract a numeric budget/price-ceiling from a query.
+
+    Prefers a currency-flagged amount ($6000 / 6000$ / 6000 dollars), then falls
+    back to a budget-keyword + number pattern ("budget of 6000", "under 1000").
+    Returns None when no credible budget amount is present.
+    """
+    m = _CURRENCY_AMT_RE.search(query)
+    if m and _BUDGET_INTENT_RE.search(query):
+        amt = next((g for g in m.groups() if g), None)
+        v = _to_amount(amt)
+        if v is not None and v >= 5:
+            return v
+    m = _BUDGET_WORD_NUM_RE.search(query)
+    if m:
+        v = _to_amount(m.group(1))
+        if v is not None and v >= 5:
+            return v
+    return None
+
+
+def _product_fields(line: str) -> Optional[dict]:
+    """Parse a single pipe-delimited catalog row into structured fields.
+
+    Column-position agnostic: locates the money token anywhere in the line, then
+    rebuilds the product name from the alphabetic/model tokens that precede it.
+    Returns dict(name, price, price_str, stock) or None if no price present.
+    """
+    money = _LINE_MONEY_RE.search(line)
+    if not money:
+        return None
+    amt = _to_amount(money.group(1) or money.group(2))
+    if amt is None:
+        return None
+
+    pre = re.sub(r"[|]+", " ", line[: money.start()])
+    name = None
+    model_matches = list(re.finditer(r"([A-Za-z][A-Za-z0-9\- ]*?)\s+(\d{1,4})\b", pre, re.I))
+    if model_matches:
+        m = model_matches[-1]
+        name = f"{m.group(1).strip()} {m.group(2)}".strip()
+    else:
+        alphas = re.findall(r"[A-Za-z][A-Za-z0-9\-_ ]{0,24}", pre)
+        name = " ".join(a.strip() for a in alphas[:3]) or None
+    if not name:
+        return None
+
+    stock = _stock_flag_for_line(line)
+    return {"name": name, "price": amt, "price_str": money.group(0).strip(), "stock": stock}
+
+
+def _fmt_amt(v: float) -> str:
+    """Format a float amount as an integer-style dollar string when integral."""
+    if float(v).is_integer():
+        return f"{int(v):,}"
+    return f"{v:,}"
+
+
+def _detect_family(query: str, products: List[dict]) -> Optional[str]:
+    """Return the product family named in the query if it exists in the catalog."""
+    fam_counts: dict[str, int] = {}
+    for p in products:
+        w = p["name"].split()[0].lower() if p["name"].split() else ""
+        if w:
+            fam_counts[w] = fam_counts.get(w, 0) + 1
+    if not fam_counts:
+        return None
+    qwords = set(re.findall(r"[a-z]{2,}", query.lower()))
+    for fam, _cnt in sorted(fam_counts.items(), key=lambda kv: -kv[1]):
+        if fam in qwords:
+            return fam
+    return None
+
+
+async def _try_budget_match(
+    db: AsyncSession,
+    app_id: UUID,
+    query: str,
+) -> Optional[Tuple[str, List[SourceChunk], List[str]]]:
+    """Answer 'closest/cheapest item within a $X budget' deterministically.
+
+    Pulls the full catalog, parses numeric prices from every row, filters to
+    items priced at or under the budget, and selects the highest (closest to the
+    budget ceiling) as the answer. Zero LLM tokens — exact, data-only.
+    """
+    budget = _detect_budget(query)
+    if budget is None:
+        return None
+
+    sql = text("""
+        SELECT c.id AS chunk_id, c.content, c.document_id, d.source_uri
+        FROM chunks c
+        JOIN documents d ON c.document_id = d.id
+        WHERE c.app_id = :app_id
+          AND c.content LIKE '%$%'
+          AND c.content LIKE '%|%'
+        LIMIT 800
+    """)
+    res = await db.execute(sql, {"app_id": str(app_id)})
+    rows = res.mappings().all()
+
+    products: List[dict] = []
+    chunk_meta: dict[str, dict] = {}
+    used_chunk_ids: List[str] = []
+    for row in rows:
+        cid = str(row["chunk_id"])
+        chunk_meta[cid] = dict(row)
+        for line in row["content"].splitlines():
+            rec = _product_fields(line)
+            if not rec:
+                continue
+            rec["chunk_id"] = cid
+            products.append(rec)
+            if cid not in used_chunk_ids:
+                used_chunk_ids.append(cid)
+
+    if not products:
+        return None
+
+    family = _detect_family(query, products)
+    if family:
+        family_products = [p for p in products if p["name"].strip().lower().startswith(family)]
+        if not family_products:
+            return None
+        products = family_products
+
+    budget_disp = _fmt_amt(budget)
+    affordable = [p for p in products if p["price"] <= budget]
+    if not affordable:
+        cheapest = sorted(products, key=lambda p: p["price"])[:5]
+        reply = (
+            f"We don't have any item within your ${budget_disp} budget — "
+            f"the least expensive item we carry is {cheapest[0]['name']} for "
+            f"{cheapest[0]['price_str']} ({cheapest[0]['stock']})."
+        )
+    else:
+        affordable.sort(key=lambda p: p["price"], reverse=True)
+        best = affordable[0]
+        parts = [
+            f"The closest item within your ${budget_disp} budget is the "
+            f"{best['name']} at {best['price_str']}, currently {best['stock']}."
+        ]
+        if len(affordable) > 1:
+            others = "; ".join(
+                f"{o['name']} — {o['price_str']} ({o['stock']})" for o in affordable[1:4]
+            )
+            parts.append(f"Other options under budget: {others}.")
+        reply = " ".join(parts)
+
+    source_chunks = []
+    seen: set[str] = set()
+    for p in (affordable[:3] if affordable else products[:3]):
+        cid = p.get("chunk_id")
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        meta = chunk_meta.get(cid)
+        if meta:
+            source_chunks.append(
+                SourceChunk(
+                    chunk_id=meta["chunk_id"],
+                    content=meta["content"],
+                    score=1.0,
+                    document_source=meta["source_uri"],
+                )
+            )
+
+    return reply, source_chunks, used_chunk_ids
+
+
+async def _load_catalog(
+    db: AsyncSession, app_id: UUID
+) -> Tuple[List[dict], dict, List[str]]:
+    """Fetch all parseable catalog rows + chunk metadata for an app.
+
+    Returns (products, chunk_meta_by_id, used_chunk_ids).
+    """
+    sql = text("""
+        SELECT c.id AS chunk_id, c.content, c.document_id, d.source_uri
+        FROM chunks c
+        JOIN documents d ON c.document_id = d.id
+        WHERE c.app_id = :app_id
+          AND c.content LIKE '%$%'
+          AND c.content LIKE '%|%'
+        LIMIT 800
+    """)
+    res = await db.execute(sql, {"app_id": str(app_id)})
+
+    products: List[dict] = []
+    chunk_meta: dict[str, dict] = {}
+    used_chunk_ids: List[str] = []
+    for row in res.mappings().all():
+        cid = str(row["chunk_id"])
+        chunk_meta[cid] = dict(row)
+        for line in row["content"].splitlines():
+            rec = _product_fields(line)
+            if not rec:
+                continue
+            rec["chunk_id"] = cid
+            products.append(rec)
+            if cid not in used_chunk_ids:
+                used_chunk_ids.append(cid)
+    return products, chunk_meta, used_chunk_ids
+
+
+def _find_best_row(query: str, products: List[dict]) -> Optional[dict]:
+    """Return the catalog row whose name best overlaps the query words."""
+    words = [
+        w for w in re.findall(r"[a-z][a-z0-9]*", query.lower())
+        if len(w) >= 3 and w not in _QUERY_STOPWORDS and not w.isdigit()
+    ]
+    qnums = {m for m in re.findall(r"\d{1,4}", query.lower())}
+    best = None
+    best_score = 0
+    for p in products:
+        pname = p["name"].lower()
+        score = sum(1 for w in words if w in pname)
+        score += 2 * sum(1 for n in qnums if n in pname)
+        if score > best_score:
+            best_score, best = score, p
+    return best if best_score > 0 else None
+
+
+def _src_for_catalog_row(row: dict, chunk_meta: dict) -> (List[SourceChunk], List[str]):
+    """Build source chunk list from a catalog row + its chunk metadata."""
+    cid = row.get("chunk_id")
+    source_chunks: List[SourceChunk] = []
+    seen: set[str] = set()
+    if cid and cid not in seen:
+        seen.add(cid)
+        meta = chunk_meta.get(cid)
+        if meta:
+            source_chunks.append(
+                SourceChunk(
+                    chunk_id=meta["chunk_id"],
+                    content=meta["content"],
+                    score=1.0,
+                    document_source=meta["source_uri"],
+                )
+            )
+    return source_chunks
+
+
+async def _try_catalog_match(
+    db: AsyncSession,
+    app_id: UUID,
+    query: str,
+) -> Optional[Tuple[str, List[SourceChunk], List[str]]]:
+    """Deterministic catalog fast-path for stock / price / cheapest questions.
+
+    Answers from the parsed table rows directly (no LLM, no tokens), eliminating
+    the rate-limit latency and hallucination risk on common catalog questions.
+    """
+    stock_intent = _STOCK_INTENT_RE.search(query)
+    price_intent = _LOOKUP_HINT_RE.search(query)
+    cheap_intent = _CHEAPEST_INTENT_RE.search(query)
+    if not (stock_intent or cheap_intent or price_intent):
+        return None
+
+    products, chunk_meta, used_chunk_ids = await _load_catalog(db, app_id)
+    if not products:
+        return None
+
+    # Cheapest (global or per-family), overrides price/stock wording.
+    if cheap_intent:
+        fam = _detect_family(query, products)
+        pool = [p for p in products if p["name"].strip().lower().startswith(fam)] if fam else products
+        if not pool:
+            return None
+        che = min(pool, key=lambda p: p["price"])
+        reply = (
+            f"The cheapest {fam or 'item'} we sell is the {che['name']} at "
+            f"{che['price_str']}, currently {che['stock']}."
+        )
+        return reply, _src_for_catalog_row(che, chunk_meta), used_chunk_ids
+
+    # Stock / availability.
+    if stock_intent:
+        row = _find_best_row(query, products)
+        if row:
+            if row["stock"] == "in stock":
+                reply = (
+                    f"Yes — the {row['name']} is currently {row['stock']}. "
+                    f"It costs {row['price_str']}."
+                )
+            else:
+                reply = (
+                    f"No — the {row['name']} is currently {row['stock']}. "
+                    f"It costs {row['price_str']}."
+                )
+            return reply, _src_for_catalog_row(row, chunk_meta), used_chunk_ids
+
+    # Price lookup
+    if price_intent:
+        row = _find_best_row(query, products)
+        if row:
+            reply = (
+                f"The price of the {row['name']} is {row['price_str']}, "
+                f"and it is currently {row['stock']}."
+            )
+            return reply, _src_for_catalog_row(row, chunk_meta), used_chunk_ids
+
+    return None
+
+
 def _sources_json(sources: List[SourceChunk]) -> List[dict]:
     """Compact source list for conversation persistence (no heavy content)."""
     return [
@@ -468,7 +840,65 @@ async def run_query(
         cached_payload["cached"] = True
         return cached_payload
 
-    # 1.5 Closest-match fast-path: exact entity absent but nearest catalog model exists.
+    # 1.4 Budget/constraint fast-path: deterministic catalog math (closest/cheapest under $X).
+    budget_ans = await _try_budget_match(db, app.id, query_text)
+    if budget_ans:
+        reply, source_chunks, used_chunk_ids = budget_ans
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+        log_entry = UsageLog(
+            app_id=app.id,
+            query=query_text,
+            mode=effective_mode,
+            tokens_in=0,
+            tokens_out=0,
+            latency_ms=elapsed_ms,
+            cache_hit=False,
+            retrieved_chunk_ids=used_chunk_ids,
+        )
+        db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=reply, sources=_sources_json(source_chunks), meta={}))
+        await db.commit()
+        return QueryResponse(
+            answer=reply,
+            sources=source_chunks,
+            usage=UsageInfo(
+                tokens_in=0, tokens_out=0, latency_ms=elapsed_ms, chunks_used=len(source_chunks)
+            ),
+            cached=False,
+            tool_calls=None,
+        )
+
+    # 1.5 Catalog fast-path: deterministic stock / price / cheapest answers from table rows.
+    catalog_ans = await _try_catalog_match(db, app.id, query_text)
+    if catalog_ans:
+        reply, source_chunks, used_chunk_ids = catalog_ans
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+        log_entry = UsageLog(
+            app_id=app.id,
+            query=query_text,
+            mode=effective_mode,
+            tokens_in=0,
+            tokens_out=0,
+            latency_ms=elapsed_ms,
+            cache_hit=False,
+            retrieved_chunk_ids=used_chunk_ids,
+        )
+        db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=reply, sources=_sources_json(source_chunks), meta={}))
+        await db.commit()
+        return QueryResponse(
+            answer=reply,
+            sources=source_chunks,
+            usage=UsageInfo(
+                tokens_in=0, tokens_out=0, latency_ms=elapsed_ms, chunks_used=len(source_chunks)
+            ),
+            cached=False,
+            tool_calls=None,
+        )
+
+    # 1.6 Closest-match fast-path: exact entity absent but nearest catalog model exists.
     closest = await _try_closest_match(db, app.id, query_text)
     if closest:
         reply, source_chunks, used_chunk_ids = closest
