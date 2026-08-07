@@ -51,6 +51,7 @@ class AppResponse(BaseModel):
     max_output_tokens: int
     max_agent_tool_calls: int
     regex_boost_patterns: List[Dict[str, Any]]
+    api_key: str
     created_at: datetime
     updated_at: datetime
 
@@ -59,7 +60,7 @@ class AppResponse(BaseModel):
 
 
 class AppCreateResponse(AppResponse):
-    api_key: str  # Included only upon creation
+    """App response that also (re)displays the API key."""
 
 
 # Ingestion Schemas

@@ -93,7 +93,8 @@
 
 /* ---------- sidebar ---------- */
   .sidebar {
-    width: 300px; flex: none;
+    position: relative;
+    width: var(--sbw, 300px); flex: none;
     border-right: 1px solid var(--border);
     background: var(--bg);
     overflow: hidden;
@@ -102,6 +103,17 @@
     transition: width .18s ease;
   }
   main.sidebar-collapsed .sidebar { width: 0; padding: 0; border-right: none; overflow: hidden; }
+  /* resize handle (desktop only) — appears only on the primary sidebar rule */
+  .sb-resizer {
+    position: absolute; top: 0; right: 0; bottom: 0;
+    width: 7px; cursor: col-resize; z-index: 5;
+    touch-action: none;
+  }
+  .sb-resizer::after {
+    content: ''; position: absolute; top: 0; bottom: 0; right: 3px;
+    width: 1px; background: transparent;
+  }
+  .sb-resizer:hover::after, .sb-resizer.dragging::after { background: var(--accent); opacity: .7; }
 
   .sb-app {
     display: flex; align-items: center; gap: 10px;
@@ -301,15 +313,16 @@
 
     .sidebar {
       position: fixed; top: 52px; left: 0; bottom: 0; z-index: 40;
-      width: min(300px, 84vw);
+      width: min(300px, 84vw) !important;
       transform: translateX(-105%);
       transition: transform .18s ease;
       border-right: 1px solid var(--border);
       box-shadow: 8px 0 30px rgba(0,0,0,.35);
     }
     main.sidebar-collapsed .sidebar,
-    main:not(.sidebar-collapsed) .sidebar { width: min(300px, 84vw); padding: 12px; border-right: 1px solid var(--border); }
+    main:not(.sidebar-collapsed) .sidebar { width: min(300px, 84vw) !important; padding: 12px; border-right: 1px solid var(--border); }
     main.mobile-open .sidebar { transform: translateX(0); }
+    .sb-resizer { display: none; }
     .scrim-mobile {
       position: fixed; inset: 52px 0 0 0; background: rgba(0,0,0,.5);
       z-index: 39; display: none;
@@ -342,6 +355,7 @@
 
   <!-- ============ SIDEBAR ============ -->
   <aside class="sidebar" id="sidebar">
+    <div class="sb-resizer" id="sbResizer" title="Drag to resize"></div>
     <div class="sb-app">
       <div class="logo">R</div>
       <div class="grow">
@@ -461,6 +475,16 @@ function toast(msg, type = "error", ms = 3800) {
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function fmtBytes(b) { if (b == null) return ""; if (b < 1024) return b + " B"; if (b < 1048576) return (b/1024).toFixed(1) + " KB"; return (b/1048576).toFixed(1) + " MB"; }
+/* Strip model-generated source-citation markers like [3], [3,4], [3-5] from the
+   displayed answer only. The retrieval prompt/context is untouched, so answer
+   accuracy is unaffected — we only clean the presented text. */
+function stripCitations(t) {
+  return String(t ?? "")
+    .replace(/\[\s*\d+(?:\s*[,\-]\s*\d+)*\s*\]/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .trim();
+}
 
 async function copyText(text) {
   if (navigator.clipboard && window.isSecureContext) {
@@ -543,6 +567,41 @@ function initSidebar() {
     if (mSaved !== "0") setSidebar(true);
   } else if (saved === "1") setSidebar(true);
 }
+let resizing = false;
+/* Desktop-only: drag the sidebar edge to widen it. It can never shrink below
+   its default width (300px) — only grows, and the size is remembered. */
+function initSidebarResizer() {
+  if (isMobile()) return;
+  const sb = $("sidebar");
+  const rz = $("sbResizer");
+  const MIN = 300;
+  const MAX = () => Math.max(MIN, Math.min(560, Math.round(window.innerWidth * 0.6)));
+  const saved = parseFloat(localStorage.getItem("rag_sidebar_width"));
+  if (saved && saved >= MIN) sb.style.setProperty("--sbw", saved + "px");
+  rz.addEventListener("pointerdown", (e) => {
+    if (resizing || isMobile()) return;
+    e.preventDefault();
+    rz.setPointerCapture(e.pointerId);
+    resizing = true;
+    rz.classList.add("dragging");
+    const startX = e.clientX;
+    const startW = parseFloat(getComputedStyle(sb).width) || MIN;
+    function move(ev) {
+      const w = Math.max(MIN, Math.min(MAX(), startW + (ev.clientX - startX)));
+      sb.style.setProperty("--sbw", w + "px");
+    }
+    function up() {
+      resizing = false;
+      rz.classList.remove("dragging");
+      rz.releasePointerCapture && rz.releasePointerCapture(e.pointerId);
+      rz.removeEventListener("pointermove", move);
+      rz.removeEventListener("pointerup", up);
+      localStorage.setItem("rag_sidebar_width", String(parseFloat(getComputedStyle(sb).width) || MIN));
+    }
+    rz.addEventListener("pointermove", move);
+    rz.addEventListener("pointerup", up);
+  });
+}
 
 /* accordion-free: sidebar tabs switch between pages */
 function setSidebarTab(tab) {
@@ -603,7 +662,8 @@ async function selectApp(id, nameHint) {
   try {
     const a = await api("/apps/" + id);
     state.appId = a.id;
-    state.apiKey = localStorage.getItem("rag_key_" + a.id);
+    state.apiKey = a.api_key || localStorage.getItem("rag_key_" + a.id);
+    if (a.api_key) localStorage.setItem("rag_key_" + a.id, a.api_key);
     state.appName = a.name;
     $("appId").value = a.id;
     $("apiKey").value = state.apiKey || "create to regenerate — key not stored in DB";
@@ -935,7 +995,7 @@ async function sendQuery() {
         ${d.tool_calls && d.tool_calls.length ? `<span class="tag">agentic: ${esc(d.tool_calls.join("; "))}</span>` : ""}
       </div>`;
     pending.classList.remove("bot");
-    pending.innerHTML = esc(d.answer) + meta + sourcesHtml;
+    pending.innerHTML = esc(stripCitations(d.answer)) + meta + sourcesHtml;
   } catch (e) {
     pending.remove();
     toast("Query failed: " + e.message);
@@ -958,7 +1018,7 @@ function storedMsg(m) {
         ${sources.map((s, i) => `<div class="src"><b>[${i + 1}]</b> <span class="uri">${esc(s.source || "no-uri")}</span> · score ${Number(s.score).toFixed(2)}</div>`).join("")}
       </details>
     </div>` : "";
-  addMsg(esc(m.content) + srcHtml, "bot");
+  addMsg(esc(stripCitations(m.content)) + srcHtml, "bot");
 }
 
 async function loadConversation() {
@@ -1003,6 +1063,7 @@ $("btnClearChat").onclick = () => {
   if (!localStorage.getItem("rag_admin_token")) { location.replace("/login"); return; }
   initTheme();
   initSidebar();
+  initSidebarResizer();
   await refreshHealth();
   await loadApps();
   updateAppBadge();
