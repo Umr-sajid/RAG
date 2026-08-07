@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Usage — RAG Console</title>
+<style>
+  :root {
+    --bg:#000000;--surface:#111111;--surface2:#1a1a1a;--border:#2a2a2a;
+    --text:#f2f2f2;--muted:#8a8a8a;--accent:#ffffff;--accent-text:#000000;
+    --ok:#4caf50;--err:#e5484d;--warn:#e2a93d;
+  }
+  html[data-theme="light"] {
+    --bg:#ffffff;--surface:#f7f7f7;--surface2:#ececec;--border:#e0e0e0;
+    --text:#101010;--muted:#6f6f6f;--accent:#101010;--accent-text:#ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; min-height: 100vh; transition: background .2s, color .2s;
+  }
+  button { font-family: inherit; cursor: pointer; }
+  input, select, textarea { font-family: inherit; }
+
+  header {
+    display: flex; align-items: center; gap: 10px;
+    height: 52px; padding: 0 14px;
+    border-bottom: 1px solid var(--border); background: var(--bg);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .brand { font-size: 15px; font-weight: 700; letter-spacing: .2px; }
+  .spacer { flex: 1; }
+
+  .btn {
+    padding: 7px 13px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600;
+  }
+  .btn:hover { background: var(--surface2); }
+  .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .btn.dark { color: var(--muted); }
+
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 22px 16px 60px; }
+  .page-title { font-size: 16px; font-weight: 700; margin-top: 26px; margin-bottom: 4px; }
+  .page-title:first-child { margin-top: 6px; }
+
+  .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  field { flex: 1; min-width: 150px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+  select, input {
+    width: 100%; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--muted); }
+
+  .dash-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+  .dash-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface); }
+  .dash-card .v { font-size: 18px; font-weight: 700; }
+  .dash-card .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-top: 3px; }
+
+  .dash-series { display: flex; align-items: flex-end; gap: 3px; height: 140px; margin-top: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; }
+  .dash-bar { flex: 1 0 16px; min-width: 4px; background: var(--accent, #888); opacity: .85; border-radius: 3px 3px 0 0; position: relative; }
+  .dash-bar:hover { opacity: 1; }
+  .dash-bar:hover::after { content: attr(data-label); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: #111; color: #fff; font-size: 10px; padding: 3px 6px; border-radius: 5px; white-space: nowrap; z-index: 5; }
+  html[data-theme="light"] .dash-bar:hover::after { background: #222; }
+
+  .dash-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
+  .dash-table th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .dash-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .dash-table tr:hover td { background: var(--surface); }
+  .dash-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .dash-hint { font-size: 12px; color: var(--muted); margin-top: 12px; padding: 12px; border: 1px dashed var(--border); border-radius: 8px; text-align: center; }
+  .tag { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); }
+  .tag.cache { border-color: #2e7d32; color: #2e7d32; }
+  html[data-theme="dark"] .tag.cache { border-color: #81c784; color: #81c784; }
+
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 9px; font-size: 13px; color: #fff; background: var(--err); display: none; z-index: 100; max-width: 90vw; }
+  .toast.ok { background: #2e7d32; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Usage</div>
+  <div class="spacer"></div>
+  <button class="btn dark" id="btnBack">← Console</button>
+</header>
+
+<main class="wrap">
+  <div class="page-title">Token usage</div>
+  <div class="row" style="align-items:flex-end">
+    <field>
+      <label>App</label>
+      <select id="dApp"><option value="">All apps</option></select>
+    </field>
+    <field>
+      <label>Days</label>
+      <select id="dDays">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+        <option value="365">Last 365 days</option>
+      </select>
+    </field>
+    <field>
+      <label>Granularity</label>
+      <select id="dGran">
+        <option value="hour">Hourly</option>
+        <option value="day" selected>Daily</option>
+        <option value="week">Weekly</option>
+        <option value="month">Monthly</option>
+        <option value="year">Yearly</option>
+      </select>
+    </field>
+    <button class="btn primary" id="btnDashReload">Refresh</button>
+  </div>
+
+  <div class="page-title">Overview</div>
+  <div id="dashOverview" class="dash-cards"></div>
+
+  <div class="page-title">Token usage over time</div>
+  <div id="dashSeries" class="dash-series"></div>
+
+  <div class="page-title">Spend per app</div>
+  <div id="dashApps"></div>
+
+  <div class="page-title">Per-message tokens</div>
+  <div id="dashMsgs"></div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+function toast(msg, type = "error", ms = 3800) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast " + type; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), ms);
+}
+function fmtNum(n) { return Number(n).toLocaleString(); }
+function fmtDate(iso) { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
+function fmtShort(iso, g) {
+  const d = new Date(iso);
+  if (g === "hour") return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" });
+  if (g === "month") return d.toLocaleString(undefined, { month: "short", year: "2-digit" });
+  if (g === "week") return "wk " + d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function adminTokenHeader() {
+  const t = localStorage.getItem("rag_admin_token");
+  return t ? { "X-Console-Token": t } : {};
+}
+
+async function api(path, opts = {}) {
+  const headers = { "Content-Type": "application/json", ...adminTokenHeader(), ...(opts.headers || {}) };
+  const res = await fetch(path, { ...opts, headers });
+  if (!res.ok) {
+    if (res.status === 401) { localStorage.removeItem("rag_admin_token"); location.href = "/login"; throw new Error("Session expired"); }
+    let detail = res.statusText;
+    try { const d = await res.json(); detail = d.detail || JSON.stringify(d); } catch {}
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+function applyTheme() {
+  const t = localStorage.getItem("rag_theme") || "dark";
+  document.documentElement.setAttribute("data-theme", t);
+}
+
+async function loadDashboard() {
+  const days = $("dDays").value;
+  const gran = $("dGran").value;
+  const appId = $("dApp").value;
+  const q = { days };
+  if (appId) q.app_id = appId;
+  try {
+    const [ov, apps, series, msgs] = await Promise.all([
+      api("/dashboard/overview?" + new URLSearchParams(q)),
+      api("/dashboard/apps?days=" + days),
+      api("/dashboard/series?" + new URLSearchParams({ ...q, granularity: gran })),
+      api("/dashboard/messages?" + new URLSearchParams({ days, limit: 50 }) + (appId ? "&app_id=" + appId : "")),
+    ]);
+
+    const oc = [
+      ["Requests", fmtNum(ov.requests)],
+      ["Total tokens", fmtNum(ov.total_tokens)],
+      ["Input tokens", fmtNum(ov.tokens_in)],
+      ["Output tokens", fmtNum(ov.tokens_out)],
+      ["Cache rate", Math.round(ov.cache_hit_rate * 100) + "%"],
+      ["Avg latency", fmtNum(ov.avg_latency_ms) + " ms"],
+      ["Zero-token requests", fmtNum(ov.zero_token_requests)],
+      ["Avg input / req", fmtNum(ov.avg_input_tokens)],
+    ];
+    $("dashOverview").innerHTML = oc.map(([k, v]) => `<div class="dash-card"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("");
+
+    const maxTok = Math.max(1, ...series.map(s => s.total_tokens));
+    $("dashSeries").innerHTML = series.length
+      ? series.map(s => {
+          const h = Math.max(4, Math.round((s.total_tokens / maxTok) * 100));
+          return `<div class="dash-bar" style="height:${h}%" data-label="${fmtNum(s.total_tokens)} tok · ${fmtShort(s.bucket, gran)} · ${s.requests} req"></div>`;
+        }).join("")
+      : `<div class="dash-hint">No usage in this range.</div>`;
+
+    $("dashApps").innerHTML = apps.length
+      ? `<table class="dash-table"><thead><tr><th>App</th><th class="num">Req</th><th class="num">In</th><th class="num">Out</th><th class="num">Total</th><th class="num">Cache</th></tr></thead><tbody>` +
+        apps.map(a => `<tr><td>${esc(a.app_name)}</td><td class="num">${fmtNum(a.requests)}</td><td class="num">${fmtNum(a.tokens_in)}</td><td class="num">${fmtNum(a.tokens_out)}</td><td class="num">${fmtNum(a.total_tokens)}</td><td class="num">${Math.round(a.cache_hit_rate * 100)}%</td></tr>`).join("") +
+        `</tbody></table>`
+      : `<div class="dash-hint">No usage yet.</div>`;
+
+    $("dashMsgs").innerHTML = msgs.length
+      ? `<table class="dash-table"><thead><tr><th>Time</th><th>App</th><th>Question</th><th class="num">In</th><th class="num">Out</th><th class="num">Total</th><th class="num">ms</th></tr></thead><tbody>` +
+        msgs.map(m => `<tr><td>${fmtDate(m.created_at)}</td><td>${esc(m.app_name)}</td><td>${esc(m.query)}${m.cache_hit ? '<br><span class="tag cache">cached</span>' : ""}</td><td class="num">${fmtNum(m.tokens_in)}</td><td class="num">${fmtNum(m.tokens_out)}</td><td class="num">${fmtNum(m.total_tokens)}</td><td class="num">${fmtNum(m.latency_ms)}</td></tr>`).join("") +
+        `</tbody></table>`
+      : `<div class="dash-hint">No messages in this range.</div>`;
+  } catch (e) { toast("Failed to load dashboard: " + e.message); }
+}
+
+async function dashLoadApps() {
+  try {
+    const apps = await api("/apps");
+    const sel = $("dApp");
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">All apps</option>` + apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    if (cur) sel.value = cur;
+  } catch {}
+}
+
+$("btnBack").onclick = () => { location.href = "/ui"; };
+$("btnDashReload").onclick = loadDashboard;
+$("dDays").onchange = loadDashboard;
+$("dGran").onchange = loadDashboard;
+$("dApp").onchange = loadDashboard;
+
+(async function init() {
+  gateTheme();
+  if (!localStorage.getItem("rag_admin_token")) { location.href = "/login"; return; }
+  await dashLoadOptions();
+  await loadDashboard();
+})();
+</script>
+</body>
+</html>

@@ -115,6 +115,12 @@ async def login_page():
     return FileResponse(_STATIC_DIR / "login.html", media_type="text/html")
 
 
+@app.get("/usage", include_in_schema=False)
+async def usage_page(request: Request):
+    """Token/usage dashboard page (separate from the console shell)."""
+    return FileResponse(_STATIC_DIR / "usage.html", media_type="text/html")
+
+
 @app.get("/ui", include_in_schema=False)
 async def ui_page(request: Request):
     """Serve the console SPA shell.
