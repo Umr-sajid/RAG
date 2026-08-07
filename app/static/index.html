@@ -315,6 +315,7 @@
         <div class="aname" id="sbAppName">No app selected</div>
         <div class="alabel" id="sbAppSub">select or create an app</div>
       </div>
+      <button class="btn sm" id="btnLogout" title="Sign out" style="flex:none">Sign out</button>
     </div>
 
     <nav class="sbtabs">
@@ -450,6 +451,7 @@ async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
   const res = await fetch(path, { ...opts, headers });
   if (!res.ok) {
+    if (res.status === 401) { location.href = "/login"; throw new Error("Session expired — signing in again"); }
     let detail = res.statusText;
     try { const d = await res.json(); detail = d.detail || JSON.stringify(d); } catch {}
     throw new Error(detail);
@@ -483,7 +485,15 @@ function setSidebar(collapsed) {
     localStorage.setItem("rag_sidebar", collapsed ? "1" : "0");
   }
 }
-$("btnSidebar").onclick = () => setSidebar(!$("main").classList.contains("sidebar-collapsed") && !$("main").classList.contains("mobile-open"));
+$("btnSidebar").onclick = () => {
+  const main = $("main");
+  if (isMobile()) {
+    // mobile-open present = drawer visible. Open it when it's hidden.
+    setSidebar(main.classList.contains("mobile-open"));
+  } else {
+    setSidebar(!main.classList.contains("sidebar-collapsed"));
+  }
+};
 $("scrimMobile").onclick = () => setSidebar(true);
 window.addEventListener("resize", () => {
   if (!isMobile()) $("scrimMobile").classList.remove("show");
@@ -637,6 +647,11 @@ $("btnRenameApp").onclick = async () => {
     toast("App renamed to '" + a.name + "'", "ok");
   } catch (e) { toast("Rename failed: " + e.message); }
   btn.disabled = false; btn.textContent = "Rename";
+};
+
+$("btnLogout").onclick = async () => {
+  try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+  location.href = "/login";
 };
 
 $("btnCopyKey").onclick = () => {

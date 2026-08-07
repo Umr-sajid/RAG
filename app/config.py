@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     # Logging
     LOG_LEVEL: str = "info"
 
+    # Console login (protects the web UI + management endpoints).
+    # Keep these strong and secret; they gate every console/management route.
+    ADMIN_USERNAME: str = ""
+    ADMIN_PASSWORD: str = ""
+    # High-entropy secret used to HMAC-sign the login session cookie.
+    AUTH_SECRET: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 

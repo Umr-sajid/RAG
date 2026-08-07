@@ -2,15 +2,16 @@
 
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import text
 
 from app.database import close_redis, engine, get_redis
-from app.routers import apps, conversation, files, ingest, query, stats
+from app.routers import apps, auth, conversation, files, ingest, query, stats
+from app.security import is_authenticated, require_admin
 
 # Configure Logging
 logging.basicConfig(
@@ -18,6 +19,8 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("rag_service")
+
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
@@ -73,6 +76,10 @@ app = FastAPI(
     description="Multi-Tenant Hybrid RAG + Agentic RAG Microservice optimized for low-resource ARM deployment.",
     version="1.0.0",
     lifespan=lifespan,
+    # Disable auto docs so schemas/endpoints are not publicly enumerable.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # CORS Middleware setup
@@ -84,16 +91,40 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register API Routers
-app.include_router(apps.router)
-app.include_router(ingest.router)
-app.include_router(files.router)
-app.include_router(conversation.router)
-app.include_router(query.router)
-app.include_router(stats.router)
+# Console auth (login/logout/status) — public so the login page can authenticate.
+app.include_router(auth.router)
 
-# Serve the browser console UI
-app.mount("/ui", StaticFiles(directory="app/static", html=True), name="ui")
+# Console / management routers - require a valid admin session cookie.
+# Protected from direct, unauthenticated access so no app/file/log data or
+# generated API keys can be leaked by hitting these endpoints directly.
+app.include_router(apps.router, dependencies=[Depends(require_admin)])
+app.include_router(files.router, dependencies=[Depends(require_admin)])
+app.include_router(conversation.router, dependencies=[Depends(require_admin)])
+app.include_router(stats.router, dependencies=[Depends(require_admin)])
+
+# Tenant API - keep per-app X-API-Key auth (no login/session needed).
+# External clients query/ingest through these with their app's key.
+app.include_router(ingest.router)
+app.include_router(query.router)
+
+
+@app.get("/login", include_in_schema=False)
+async def login_page():
+    """Standalone, public login page."""
+    return FileResponse(_STATIC_DIR / "login.html", media_type="text/html")
+
+
+@app.get("/ui", include_in_schema=False)
+async def ui_page(request: Request):
+    """Console UI - only served with a valid session; otherwise redirect to login."""
+    if not await is_authenticated(request):
+        return RedirectResponse("/login")
+    return FileResponse(_STATIC_DIR / "index.html", media_type="text/html")
+
+
+@app.get("/ui/", include_in_schema=False)
+async def ui_page_slash():
+    return RedirectResponse("/ui")
 
 
 @app.get("/", tags=["System"])
