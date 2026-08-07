@@ -33,7 +33,7 @@
   body {
     background: var(--bg); color: var(--text);
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 14px; height: 100vh; overflow: hidden;
+    font-size: 14px; height: 100vh; height: 100dvh; overflow: hidden;
     transition: background .2s, color .2s;
   }
   button { font-family: inherit; cursor: pointer; }
@@ -61,7 +61,7 @@
   .dot.off { background: var(--err); }
 
   /* ---------- layout ---------- */
-  main { display: flex; height: calc(100vh - 52px); position: relative; }
+  main { display: flex; height: calc(100vh - 52px); height: calc(100dvh - 52px); position: relative; }
 
   .sidebar {
     width: 300px; flex: none;
@@ -289,7 +289,7 @@
 
     .msg { max-width: 92%; }
     #messages { padding: 12px; }
-    #composer { padding: 10px; gap: 8px; }
+    #composer { padding: 10px; gap: 8px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
     #composer .btn { padding: 0 14px; }
     .empty { padding: 30px 14px; }
   }
