@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import text
 
 from app.database import close_redis, engine, get_redis
-from app.routers import apps, auth, conversation, files, ingest, query, stats
+from app.routers import apps, auth, conversation, dashboard, files, ingest, query, stats
 from app.security import require_admin
 
 # Configure Logging
@@ -101,6 +101,7 @@ app.include_router(apps.router, dependencies=[Depends(require_admin)])
 app.include_router(files.router, dependencies=[Depends(require_admin)])
 app.include_router(conversation.router, dependencies=[Depends(require_admin)])
 app.include_router(stats.router, dependencies=[Depends(require_admin)])
+app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
 
 # Tenant API - keep per-app X-API-Key auth (no login/session needed).
 # External clients query/ingest through these with their app's key.

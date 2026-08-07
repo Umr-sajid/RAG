@@ -138,6 +138,56 @@ class StatsResponse(BaseModel):
     daily_stats: List[DailyStat]
 
 
+# Dashboard / Usage Analytics Schemas
+class DashboardOverview(BaseModel):
+    requests: int
+    tokens_in: int
+    tokens_out: int
+    total_tokens: int
+    cache_hits: int
+    cache_misses: int
+    cache_hit_rate: float
+    avg_latency_ms: float
+    avg_input_tokens: float
+    avg_output_tokens: float
+    zero_token_requests: int
+
+
+class AppTokenUsage(BaseModel):
+    app_id: Optional[str] = None
+    app_name: str
+    requests: int
+    tokens_in: int
+    tokens_out: int
+    total_tokens: int
+    avg_latency_ms: float
+    cache_hits: int
+    cache_hit_rate: float
+
+
+class TimeSeriesPoint(BaseModel):
+    bucket: datetime
+    granularity: str
+    requests: int
+    tokens_in: int
+    tokens_out: int
+    total_tokens: int
+    cache_hits: int
+
+
+class TokenUsagePoint(BaseModel):
+    created_at: datetime
+    app_id: Optional[str] = None
+    app_name: str
+    query: str
+    mode: str
+    tokens_in: int
+    tokens_out: int
+    total_tokens: int
+    latency_ms: int
+    cache_hit: bool
+
+
 # Files Schemas (per-app uploaded documents)
 class FileResponse(BaseModel):
     id: UUID
