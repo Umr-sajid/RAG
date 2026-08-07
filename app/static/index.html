@@ -56,6 +56,17 @@
   .brand { font-size: 15px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
   .brand .slash { color: var(--muted); font-weight: 400; }
   .spacer { flex: 1; }
+  /* header "Usage" call-to-action */
+  .hcta {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 34px; padding: 0 11px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text);
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  .hcta svg { width: 15px; height: 15px; color: var(--muted); }
+  .hcta:hover { background: var(--surface2); border-color: var(--muted); }
+  .hcta:hover svg { color: var(--text); }
   .hstatus { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .dot.off { background: var(--err); }
@@ -285,6 +296,8 @@
     header { padding: 0 10px; }
     .brand { font-size: 14px; }
     .hstatus { display: none; }
+    .hcta { padding: 0 9px; }
+    .hcta .hcta-lbl { display: none; }
 
     .sidebar {
       position: fixed; top: 52px; left: 0; bottom: 0; z-index: 40;
@@ -317,6 +330,10 @@
   <div class="brand">RAG<span class="slash">/console</span></div>
   <div class="spacer"></div>
   <div class="hstatus"><span class="dot" id="healthDot"></span><span id="healthText">checking…</span></div>
+  <button class="hcta" id="btnUsage" title="View usage across apps" aria-label="View usage">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="3" height="5" rx="0.5"/><rect x="6.5" y="5" width="3" height="9" rx="0.5"/><rect x="11" y="2" width="3" height="12" rx="0.5"/></svg>
+    <span class="hcta-lbl">Usage</span>
+  </button>
   <button class="icon-btn" id="btnTheme" title="Toggle theme">◐</button>
 </header>
 
@@ -339,7 +356,6 @@
       <button class="tab" data-tab="embed">Embed</button>
       <button class="tab" data-tab="files">Files</button>
     </nav>
-    <button class="sbtabs" id="btnUsage" style="border:1px dashed var(--border);color:var(--muted)">Usage</button>
 
     <!-- Apps page -->
     <div class="sb-page active" id="page-apps">

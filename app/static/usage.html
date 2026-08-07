@@ -233,9 +233,9 @@ $("dGran").onchange = loadDashboard;
 $("dApp").onchange = loadDashboard;
 
 (async function init() {
-  gateTheme();
+  applyTheme();
   if (!localStorage.getItem("rag_admin_token")) { location.href = "/login"; return; }
-  await dashLoadOptions();
+  await dashLoadApps();
   await loadDashboard();
 })();
 </script>
