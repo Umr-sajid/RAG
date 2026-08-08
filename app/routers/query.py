@@ -80,6 +80,17 @@ _CHEAPEST_INTENT_RE = re.compile(
     r"\b(?:cheapest|most affordable|least expensive|lowest price|cheap|best value|cheaper|budget)\b",
     re.IGNORECASE,
 )
+# High-stakes policy language. Anything matching is routed straight to the
+# RAG/LLM path (FAQ), never to the cheap catalog/budget/stock fast-paths, so a
+# product number ('$13' / 'in stock') inside a refund/return question can never
+# hijack the answer.
+_REFUND_INTENT_RE = re.compile(
+    r"\b(?:refund|refunds|reimburse|reimbursement|money[- ]?back|pay[- ]?back|"
+    r"buy[- ]?back|repurchase|return|returns|returned|exchange|warranty|"
+    r"guarantee|polic(y|ies)|cancel(?:lation|led|led|s)?|damage|damaged|broken|"
+    r"defective|defect|replace(?:ment|ed)?|replac(?:e)?|dead on arrival|doa)\b",
+    re.IGNORECASE,
+)
 _QUERY_STOPWORDS = {
     "what", "is", "the", "of", "and", "a", "an", "for", "are", "how", "much",
     "price", "cost", "costs", "worth", "my", "do", "does", "you", "your", "can",
@@ -780,6 +791,11 @@ async def run_query(
     effective_mode = request.mode or app.mode or "simple"
     effective_top_k = request.top_k or app.top_k or 15
 
+    # High-stakes policy questions (refund/return/exchange/warranty/policy) must
+    # always go through the FAQ + LLM path — never through the deterministic
+    # budget/catalog/stock fast-paths, which only understand product numbers.
+    policy_intent = _REFUND_INTENT_RE.search(query_text)
+
     # 0. Greeting / small-talk fast-path (pure conversational input, no RAG/LLM)
     greeting = _try_greeting(query_text)
     if greeting and not _IM_INTENT_RE.search(query_text):
@@ -841,7 +857,7 @@ async def run_query(
         return cached_payload
 
     # 1.4 Budget/constraint fast-path: deterministic catalog math (closest/cheapest under $X).
-    budget_ans = await _try_budget_match(db, app.id, query_text)
+    budget_ans = await _try_budget_match(db, app.id, query_text) if not policy_intent else None
     if budget_ans:
         reply, source_chunks, used_chunk_ids = budget_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -870,7 +886,7 @@ async def run_query(
         )
 
     # 1.5 Catalog fast-path: deterministic stock / price / cheapest answers from table rows.
-    catalog_ans = await _try_catalog_match(db, app.id, query_text)
+    catalog_ans = await _try_catalog_match(db, app.id, query_text) if not policy_intent else None
     if catalog_ans:
         reply, source_chunks, used_chunk_ids = catalog_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -899,7 +915,7 @@ async def run_query(
         )
 
     # 1.6 Closest-match fast-path: exact entity absent but nearest catalog model exists.
-    closest = await _try_closest_match(db, app.id, query_text)
+    closest = await _try_closest_match(db, app.id, query_text) if not policy_intent else None
     if closest:
         reply, source_chunks, used_chunk_ids = closest
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -969,7 +985,7 @@ async def run_query(
         )
 
         # Direct structured lookup fast-path for catalog/price queries.
-        direct_answer = _try_structured_lookup(query_text, candidates)
+        direct_answer = _try_structured_lookup(query_text, candidates) if not policy_intent else None
         if direct_answer:
             used_chunk_ids = [str(c.chunk_id) for c in candidates[: app.rerank_top_k or 5]]
             used_id_set = set(used_chunk_ids)
@@ -1017,29 +1033,38 @@ async def run_query(
                 reranked, max_tokens=app.max_context_tokens or 2500
             )
 
-            # Synthesis LLM Generation (graceful fallback on transient LLM failure)
-            try:
-                gen_res = await generate_answer(
-                    query=query_text,
-                    context=context_str,
-                    max_tokens=app.max_output_tokens or 800,
-                    app_name=app.name,
+            # Happy-path: no usable context — never let the LLM hallucinate.
+            if not context_str.strip():
+                answer = (
+                    "I couldn't find anything relevant in the knowledge base to answer "
+                    "that. Could you rephrase your question?"
                 )
-            except Exception as exc:
-                logger.warning(
-                    "LLM generation failed for app %s (%s); serving context-based fallback",
-                    app.id,
-                    exc,
-                )
-                gen_res = {
-                    "answer": _fallback_answer(query_text, reranked),
-                    "tokens_in": 0,
-                    "tokens_out": 0,
-                }
+                tokens_in = tokens_out = 0
+            else:
+                # Synthesis LLM Generation (graceful fallback on transient LLM failure)
+                try:
+                    gen_res = await generate_answer(
+                        query=query_text,
+                        context=context_str,
+                        max_tokens=app.max_output_tokens or 800,
+                        app_name=app.name,
+                        timeout=2.4,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "LLM generation failed for app %s (%s); serving context-based fallback",
+                        app.id,
+                        exc,
+                    )
+                    gen_res = {
+                        "answer": _fallback_answer(query_text, reranked),
+                        "tokens_in": 0,
+                        "tokens_out": 0,
+                    }
 
-            answer = gen_res["answer"]
-            tokens_in = gen_res["tokens_in"]
-            tokens_out = gen_res["tokens_out"]
+                answer = gen_res["answer"]
+                tokens_in = gen_res["tokens_in"]
+                tokens_out = gen_res["tokens_out"]
 
             used_id_set = set(used_chunk_ids)
             sources = [

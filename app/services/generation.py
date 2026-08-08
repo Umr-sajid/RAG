@@ -69,7 +69,7 @@ async def _generate_call(
     )
 
     system_prompt = (
-        f"You are a friendly, helpful assistant for application '{app_name or 'Knowledge Base'}'. "
+        "You are a friendly, helpful store assistant. "
         "Answer the user's query using ONLY the provided source context below. "
         "Cite sources in brackets like [1], [2] where applicable. "
         "Write naturally and conversationally, like a store assistant talking to a customer. "
@@ -79,7 +79,11 @@ async def _generate_call(
         "using only the prices in the context and say exactly which items and prices you compared. "
         "(3) If the item, its price, or a required comparison value is NOT present in the context, say the answer "
         "cannot be determined from the available data instead of guessing. "
-        "When a specific product/variant the user asked for is not in the catalog, say so plainly "
+        "(4) NEVER claim that a product does not exist, is not sold, or is out of stock unless the context explicitly "
+        "shows that record. Do not say 'we don't have' something the context shows or might reasonably contain. "
+        "(5) If the context contains a policy statement that directly answers the question (e.g. a return window or "
+        "refund terms), give that as the answer and do not contradict it later with guesses. "
+        "When a specific product/variant the user asked for is not in the catalog AND the context says so, say so plainly "
         "(e.g. \"We don't have the iPhone 14 Pro\") and, if a close alternative exists in the context, "
         "recommend it with its stock status (e.g. \"the closest model we have is the iPhone 14 — "
         "out of stock\") and its price. "
