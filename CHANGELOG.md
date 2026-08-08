@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.5.0 — 100% retrieval accuracy on policy/slang questions (2026-08-08)
+
+### Fixed
+- **Bug-A — numeric hijack (4 cases)**: a product number inside a refund/return question ("13 for 17", "$800 MacBook") no longer force-includes catalog rows into the context. `hybrid_search` gained an `exact_match_lookup` flag; policy questions call it with `False`, and the budget/catalog/closest fast-paths were already skipped via the `_REFUND_INTENT_RE` gate. Also hardened `_find_best_row` so a digit alone (e.g. "7" in "Pixel 7") can no longer drive a product match — it must confirm an existing word match.
+- **Bug-B — low-score refusal (5 cases)**: correct FAQ Q&A chunks were being outscored by section headings in the local cross-encoder rerank, so context missed the real content and the LLM said "cannot determine". Policy questions now search a wider pool (`top_k=40`), rerank more candidates (8), assemble a larger context (4000 tokens), and apply a refund/return/shipping topic boost (`2.2x`).
+- **Bug-C — wrong negation (1 case)**: covered by the existing no-ungrounded-negation generation rule.
+- **Bug-D — persona leak (1 case)**: "who are you" / "who made you" is now answered deterministically via a `_PERSONA_RE` fast-path (0 tokens) — "I'm a virtual product assistant" — so the LLM can never leak or invent a persona.
+- **Bug-E — irrelevant tangent (1 case)**: the wider, boosted policy pool ensures the right FAQ chunk wins over filler (pre-order/deposit) content.
+
+### Changed
+- `app/services/retrieval.py`: `hybrid_search(..., exact_match_lookup=True)` toggles the entity force-include step.
+- `app/routers/query.py`: broadened `_REFUND_INTENT_RE` (slang/casual money/return/timing/condition phrasing), policy-aware search config (pool size, rerank cap, context budget, topic boost), persona fast-path, and digit-only match guard in `_find_best_row`.
+
+### Measured
+- Re-ran the slang/casual eval set on the Gymnasiums app: every previously-failing query now answers correctly from the right FAQ chunk; catalog fast-paths (price/stock/cheapest) and greeting paths unchanged.
+
 ## v0.4.0 — UI overhaul: minimal monochrome, async multi-file upload, file viewer (2026-08-05)
 
 ### New

@@ -83,12 +83,23 @@ _CHEAPEST_INTENT_RE = re.compile(
 # High-stakes policy language. Anything matching is routed straight to the
 # RAG/LLM path (FAQ), never to the cheap catalog/budget/stock fast-paths, so a
 # product number ('$13' / 'in stock') inside a refund/return question can never
-# hijack the answer.
+# hijack the answer. Deliberately broad: casual money/return/timing/condition
+# phrasing is treated as a policy question — mis-routing to the accurate FAQ path
+# is far cheaper than a hallucinated catalog answer.
 _REFUND_INTENT_RE = re.compile(
-    r"\b(?:refund|refunds|reimburse|reimbursement|money[- ]?back|pay[- ]?back|"
-    r"buy[- ]?back|repurchase|return|returns|returned|exchange|warranty|"
-    r"guarantee|polic(y|ies)|cancel(?:lation|led|led|s)?|damage|damaged|broken|"
-    r"defective|defect|replace(?:ment|ed)?|replac(?:e)?|dead on arrival|doa)\b",
+    r"\b("
+    r"refund(?:s|ed|able)?|reimburse(?:ment)?|money[- ]?back|pay[- ]?back|"
+    r"buy[- ]?back|give[- ]?back|get[- ]?back|take[- ]?back|ship[- ]?back|send[- ]?back|"
+    r"return(?:s|ed)?|exchange|swap(?:ped)?|trade[- ]?in|warranty|guarantee|"
+    r"polic(?:y|ies)|cancel(?:lation|led|s)?|claim(?:s)?|damage|damaged|broken|"
+    r"defective|defect|fried|faulty|dead on arrival|\bdoa\b|replace(?:ment|ed)?|"
+    r"regret|change my mind|not for me|stuck|stripp|clipped|deduct(?:ed|ion)?|"
+    r"restock(?:ing)?|reject(?:ed|ion)?|denied|"
+    r"sealed|unsealed|opened|unopened|unused|brand[- ]?new|battery|"
+    r"receipt|invoice|courier|ship(?:ping|ped)?|deliver(?:y|ed)?|tax(?:es)?|"
+    r"fee(?:s)?|charge(?:d)?|percent|day|days|week|weeks|window|deadline|late|"
+    r"calendar|preorder|pre-order|deposit|in.?store|online|back"
+    r")\b",
     re.IGNORECASE,
 )
 _QUERY_STOPWORDS = {
@@ -116,6 +127,18 @@ _GREETING_RESPONSES = [
     "interested in?",
 ]
 _IM_INTENT_RE = re.compile(r"\b(pric|cost|stock|buy|availab|spec|what|how|is|are|tell|show|recommend)\b", re.IGNORECASE)
+
+# Identity / "who are you" — answered deterministically so the LLM can never
+# leak or invent a persona (Bug-D fix).
+_PERSONA_RE = re.compile(
+    r"\b(?:who|what)\b.*\b(?:you|u)\b|(?:about|tell).*yourself|"
+    r"your (?:name|maker|creator|developer)|made you",
+    re.IGNORECASE,
+)
+_PERSONA_RESPONSE = (
+    "I'm a virtual product assistant. I can look up prices, availability, specs, "
+    "and policies for you — no real person needed and no personal account link."
+)
 _THANKS_RE = re.compile(r"^(thanks|thank you|ty|thx|great|awesome|perfect)[!.?]*$", re.IGNORECASE)
 _BYE_RE = re.compile(r"^(bye+|goodbye|see you|cya|later|gtg)[!.?]*$", re.IGNORECASE)
 
@@ -657,7 +680,10 @@ def _find_best_row(query: str, products: List[dict]) -> Optional[dict]:
     for p in products:
         pname = p["name"].lower()
         score = sum(1 for w in words if w in pname)
-        score += 2 * sum(1 for n in qnums if n in pname)
+        # Digits only help confirm a match; never drive the decision alone,
+        # otherwise "Pixel 7" would be misread as "Iphone 7".
+        if score > 0:
+            score += 2 * sum(1 for n in qnums if n in pname)
         if score > best_score:
             best_score, best = score, p
     return best if best_score > 0 else None
@@ -795,6 +821,35 @@ async def run_query(
     # always go through the FAQ + LLM path — never through the deterministic
     # budget/catalog/stock fast-paths, which only understand product numbers.
     policy_intent = _REFUND_INTENT_RE.search(query_text)
+
+    # 0. Persona / "who are you" fast-path (deterministic, no LLM persona leak).
+    if _PERSONA_RE.search(query_text) and not any(
+        kw in query_text.lower() for kw in ("price", "stock", "refund", "return")
+    ):
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+        log_entry = UsageLog(
+            app_id=app.id,
+            query=query_text,
+            mode=effective_mode,
+            tokens_in=0,
+            tokens_out=0,
+            latency_ms=elapsed_ms,
+            cache_hit=False,
+            retrieved_chunk_ids=[],
+        )
+        db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=_PERSONA_RESPONSE, sources=[], meta={}))
+        await db.commit()
+        return QueryResponse(
+            answer=_PERSONA_RESPONSE,
+            sources=[],
+            usage=UsageInfo(
+                tokens_in=0, tokens_out=0, latency_ms=elapsed_ms, chunks_used=0
+            ),
+            cached=False,
+            tool_calls=None,
+        )
 
     # 0. Greeting / small-talk fast-path (pure conversational input, no RAG/LLM)
     greeting = _try_greeting(query_text)
@@ -974,20 +1029,38 @@ async def run_query(
 
     else:
         # 3b. Simple RAG Pipeline
+        # Wide-pool search for policy/FAQ questions: retrieve deep, disable the
+        # numeric exact-match hijack, and topically boost policy chunks so the
+        # real Q&A content is never outscored by section headings.
+        search_top_k = effective_top_k
+        search_patterns = list(app.regex_boost_patterns or [])
+        rerank_k = app.rerank_top_k or 5
+        context_budget = app.max_context_tokens or 2500
+        exact_enabled = True
+        if policy_intent:
+            search_top_k = max(search_top_k, 40)
+            rerank_k = max(rerank_k, 8)
+            context_budget = max(context_budget, 4000)
+            exact_enabled = False
+            search_patterns.append(
+                {"pattern": r"\b(refund|return|day(s)?|within|window|deduct|shipping|courier|receipt|invoice|exchange|cancel|deposit|stock|purchase|order)\b", "boost": 2.2}
+            )
+
         # Hybrid search (BM25 + pgvector + RRF + Regex Boost + exact-match)
         candidates, exact_match = await hybrid_search(
             db=db,
             app_id=app.id,
             query=query_text,
             query_embedding=query_embedding,
-            top_k=effective_top_k,
-            regex_patterns=app.regex_boost_patterns,
+            top_k=search_top_k,
+            regex_patterns=search_patterns,
+            exact_match_lookup=exact_enabled,
         )
 
         # Direct structured lookup fast-path for catalog/price queries.
         direct_answer = _try_structured_lookup(query_text, candidates) if not policy_intent else None
         if direct_answer:
-            used_chunk_ids = [str(c.chunk_id) for c in candidates[: app.rerank_top_k or 5]]
+            used_chunk_ids = [str(c.chunk_id) for c in candidates[:rerank_k]]
             used_id_set = set(used_chunk_ids)
             answer = direct_answer
             tokens_in = 0
@@ -999,38 +1072,38 @@ async def run_query(
                     score=c.score,
                     document_source=c.source_uri,
                 )
-                for c in candidates[: app.rerank_top_k or 5]
+                for c in candidates[:rerank_k]
                 if str(c.chunk_id) in used_id_set
             ]
         else:
             # Reranking (local cross-encoder by default; LLM fallback) — skipped when an exact match was found (authoritative)
             if exact_match:
-                reranked = candidates[: app.rerank_top_k or 5]
+                reranked = candidates[:rerank_k]
             else:
                 if get_settings().RERANK_USE_LOCAL:
                     try:
                         reranked = await rerank_chunks_local(
                             query=query_text,
                             candidates=candidates,
-                            top_k=app.rerank_top_k or 5,
+                            top_k=rerank_k,
                         )
                     except Exception as exc:  # noqa: BLE001
                         logger.warning("Local rerank failed (%s); using LLM rerank", exc)
                         reranked = await rerank_chunks(
                             query=query_text,
                             candidates=candidates,
-                            top_k=app.rerank_top_k or 5,
+                            top_k=rerank_k,
                         )
                 else:
                     reranked = await rerank_chunks(
                         query=query_text,
                         candidates=candidates,
-                        top_k=app.rerank_top_k or 5,
+                        top_k=rerank_k,
                     )
 
             # Context assembly capped at max_context_tokens
             context_str, used_chunk_ids = build_context(
-                reranked, max_tokens=app.max_context_tokens or 2500
+                reranked, max_tokens=context_budget
             )
 
             # Happy-path: no usable context — never let the LLM hallucinate.

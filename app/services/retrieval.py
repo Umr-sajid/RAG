@@ -80,11 +80,13 @@ async def hybrid_search(
     query_embedding: List[float],
     top_k: int = 15,
     regex_patterns: Optional[List[dict]] = None,
+    exact_match_lookup: bool = True,
 ) -> Tuple[List[ChunkScore], bool]:
     """Execute parallel BM25 and vector search, fuse with RRF, apply regex pattern boosting, and force-include exact entity matches.
 
-    Returns (candidates, exact_match_found) where exact_match_found indicates
-    at least one chunk matched a direct entity substring lookup.
+    Pass ``exact_match_lookup=False`` to disable the entity force-include step
+    (used for policy/FAQ questions, where a product number like '13' or '800'
+    would otherwise force unrelated catalog rows into the context).
     """
 
     app_id_str = str(app_id)
@@ -206,7 +208,7 @@ async def hybrid_search(
     # Exact-match entity lookup: force-include direct substring hits.
     exact_match_found = False
     lookup_tokens = _extract_lookup_tokens(query)
-    if lookup_tokens:
+    if exact_match_lookup and lookup_tokens:
         exact_rows = await _exact_match_lookup(db, app_id, lookup_tokens, limit=top_k)
         existing = {str(c["chunk_score"].chunk_id) for c in candidates}
         for row in exact_rows:
