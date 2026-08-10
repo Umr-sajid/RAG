@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.6.0 — Human-professional tone + availability-aware catalog answers (2026-08-08)
+
+### Fixed
+- **Cheapest-in-stock answered honestly**: the "cheapest phone" fast-path previously returned the absolute lowest price regardless of stock ("cheapest phone in stock" → Iphone 7 @1,800, out of stock). Availability words (in stock / available / today / sold out) now constrain the pool to in-stock models; when the cheapest overall is out of stock the answer states that fact and steers to the cheapest item that can actually ship today.
+- **Budget false-positives**: "which is cheaper between iphone 13 and 15?" was misread as a $13 budget (product model numbers are never budgets anymore). "best phone for 3000 bucks" now reaches the budget fast-path instead of falling through to the LLM.
+- **Persona/hijack**: the identity fast-path was hijacking shop questions phrased like "what's the cheapest phone you got?" — persona detection is now anchored to genuine self-identity questions ("who are you", "are you a bot", etc.) and blocked by product keywords.
+- **Catalog comparisons**: new deterministic fast-path for "Is the iPhone 6 or the iPhone 10 cheaper?" — answers with both prices + stock and names the cheaper one (0 tokens).
+- **Caching**: low-quality answers are never cached — refusals, "cannot be determined", fallback snippets, and empty replies won't mask a corrected answer.
+
+### Changed
+- `app/services/generation.py`: system prompt rewritten for a professional, natural over-the-counter tone — no "Hello! I'd be happy to help…" or "based on the available data" filler; useful figure up front, then helpful detail.
+- `app/routers/query.py`: availability-aware cheapest logic, model-number-safe budget detection (`_detect_budget` + `_budget_is_model_number`), `_try_compare_products` fast-path, tightened `_PERSONA_RE`/`_PERSONA_PRODUCT_GUARD`, conservative cache write in `run_query`.
+
+### Measured
+- 3-dialect evaluation (slang / formal / human, 36 queries: cheapest, in-stock, refunds, budgets, comparisons, stock) on the Gymnasiums app: all 36 pass with correct facts and professional phrasing.
+
 ## v0.5.0 — 100% retrieval accuracy on policy/slang questions (2026-08-08)
 
 ### Fixed

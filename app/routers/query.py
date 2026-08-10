@@ -45,6 +45,12 @@ _BUDGET_INTENT_RE = re.compile(
     r"only|around|about|range|for under)\b",
     re.IGNORECASE,
 )
+# "for 3000", "at $800", "around 3000 bucks" — a currency amount attached to a
+# spending/option context reads as budget intent even without a budget keyword.
+_FOR_AMOUNT_RE = re.compile(
+    r"\b(?:for|at)\s+(?:around|about)?\s*\$?\s*[\d][\d,]*(?:\.\d+)?\s*(?:dollars?|bucks|usd|\$)?\b",
+    re.IGNORECASE,
+)
 _BUDGET_WORD_NUM_RE = re.compile(
     r"\b(?:budget|under|below|less than|at most|max|maximum|up to|within|"
     r"ceiling|limit|cap|afford(?:able)?|spend(?:ing)?|cheap(?:er|est)?|"
@@ -77,7 +83,9 @@ _STOCK_INTENT_RE = re.compile(
     r"\b(in stock|available|in store|stock|sold out|inventory)\b", re.IGNORECASE
 )
 _CHEAPEST_INTENT_RE = re.compile(
-    r"\b(?:cheapest|most affordable|least expensive|lowest price|cheap|best value|cheaper|budget)\b",
+    r"\b(?:cheapest|most affordable|affordable|least expensive|lowest[- ]?priced|"
+    r"lowest[- ]?price|less expensive|cheap|best value|cheaper|budget|"
+    r"economic|economical|low price)\b",
     re.IGNORECASE,
 )
 # High-stakes policy language. Anything matching is routed straight to the
@@ -128,16 +136,32 @@ _GREETING_RESPONSES = [
 ]
 _IM_INTENT_RE = re.compile(r"\b(pric|cost|stock|buy|availab|spec|what|how|is|are|tell|show|recommend)\b", re.IGNORECASE)
 
-# Identity / "who are you" — answered deterministically so the LLM can never
-# leak or invent a persona (Bug-D fix).
+# Identity/"who are you" — answered deterministically so the LLM can never
+# leak or invent a persona (Bug-D fix). Deliberately narrow: only genuine
+# self-identity questions ("who are you", "what are you", "who made you") — a
+# product question like "what's the cheapest phone you got?" MUST NOT match.
 _PERSONA_RE = re.compile(
-    r"\b(?:who|what)\b.*\b(?:you|u)\b|(?:about|tell).*yourself|"
-    r"your (?:name|maker|creator|developer)|made you",
+    r"^(?:(?:hi|hey|hello|yo|howdy|sup)[,.!]?\s+)?"
+    r"(who|what)\s+(?:is|are|was)\s+\b(?:you|u|this)\b\s*[?.!]?\s*$|"
+    r"^(?:(?:hey|hi|hello|yo|sup)[,.!]?\s+)?"
+    r"who\s+(?:made|created|built|designed|developed)\s+\b(?:you|u)\b|"
+    r"^(?:(?:hey|hi|hello|yo|sup)[,.!]?\s+)?"
+    r"(?:tell me\s+)?(?:about\s+)?yourself\s*[?.!]?\s*$|"
+    r"^your\s+(?:name|maker|creator|developer)\b[?.!]?\s*(?:please|plz|pls)?[?.!]?\s*$|"
+    r"^(?:(?:hey|hi|hello|yo|sup)[,.!]?\s+)?"
+    r"(?:are|is)\s+you\s+(?:real|human|a\s?bot|a\s?robot|a\s?person|an\s?ai)[?.!]?\s*$|"
+    r"^what\s+do\s+you\s+do[?.!]?\s*$",
     re.IGNORECASE,
 )
 _PERSONA_RESPONSE = (
     "I'm a virtual product assistant. I can look up prices, availability, specs, "
     "and policies for you — no real person needed and no personal account link."
+)
+# Any query talking about actual products is never a persona question.
+_PERSONA_PRODUCT_GUARD = re.compile(
+    r"\b(price|cost|cheap|cheapest|afford|phone|iphone|ipad|macbook|pixel|"
+    r"galaxy|and|galaxy|offer|sell|stock|available|buy|got\b|price|sale|refund|return)\b",
+    re.IGNORECASE,
 )
 _THANKS_RE = re.compile(r"^(thanks|thank you|ty|thx|great|awesome|perfect)[!.?]*$", re.IGNORECASE)
 _BYE_RE = re.compile(r"^(bye+|goodbye|see you|cya|later|gtg)[!.?]*$", re.IGNORECASE)
@@ -468,20 +492,49 @@ def _detect_budget(query: str) -> Optional[float]:
 
     Prefers a currency-flagged amount ($6000 / 6000$ / 6000 dollars), then falls
     back to a budget-keyword + number pattern ("budget of 6000", "under 1000").
-    Returns None when no credible budget amount is present.
+    A number that is part of a product name ("iphone 13", "pixel 7") is never
+    treated as a budget, so a comparison like "which is cheaper, iphone 13 or
+    15?" can't be misread as a $13 budget.
     """
     m = _CURRENCY_AMT_RE.search(query)
-    if m and _BUDGET_INTENT_RE.search(query):
+    budget_kw = _BUDGET_INTENT_RE.search(query) or _FOR_AMOUNT_RE.search(query)
+    if m and budget_kw:
         amt = next((g for g in m.groups() if g), None)
         v = _to_amount(amt)
-        if v is not None and v >= 5:
+        if v is not None and v >= 5 and not _budget_is_model_number(query, v):
             return v
     m = _BUDGET_WORD_NUM_RE.search(query)
     if m:
         v = _to_amount(m.group(1))
         if v is not None and v >= 5:
+            if _model_word_precedes(query, m.start(1)):
+                return None
             return v
     return None
+
+
+_KNOWN_FAMILIES = (
+    "iphone", "ipad", "ipod", "macbook", "imac", "pixel", "galaxy", "oneplus",
+    "redmi", "nokia", "motorola", "xiaomi", "samsung", "huawei", "oppo", "vivo",
+    "mi", "pro", "air", "mini", "max", "ultra", "se", "plus",
+)
+
+
+def _budget_is_model_number(query: str, amount: float) -> bool:
+    """True if the currency-flagged amount is really a product model number."""
+    for tk in _extract_lookup_tokens(query):
+        if str(int(amount)) in tk:
+            first = re.sub(r"[^a-z]", "", tk[:12].lower())
+            if first and any(fam in first for fam in _KNOWN_FAMILIES):
+                return True
+    return False
+
+
+def _model_word_precedes(query: str, num_index: int) -> bool:
+    """True if a product model word sits immediately before an amount index."""
+    head = query[:num_index]
+    last = re.sub(r"[^a-z]", "", head[-12:].lower())
+    return any(fam in last for fam in _KNOWN_FAMILIES)
 
 
 def _product_fields(line: str) -> Optional[dict]:
@@ -709,6 +762,99 @@ def _src_for_catalog_row(row: dict, chunk_meta: dict) -> (List[SourceChunk], Lis
     return source_chunks
 
 
+_COMPARE_RE = re.compile(
+    r"\b(?:which|who)\b.*\b(?:cheaper|cheapest|more expensive|most expensive|"
+    r"better|better value|best value)\b|"
+    r"\b(?:compare|comparison|between)\b.*\b(?:and|vs\.?|versus)\b|"
+    r"\b(?:or|and)\b.*\b(?:cheaper|more expensive|better|best value|"
+    r"less expensive)\b",
+    re.IGNORECASE,
+)
+
+
+async def _try_compare_products(
+    db: AsyncSession,
+    app_id: UUID,
+    query: str,
+) -> Optional[Tuple[str, List[SourceChunk], List[str]]]:
+    """Deterministically compare two catalog products asked for by name.
+
+    Fires only when a comparison is requested ("which is cheaper", "compare X and
+    Y") and exactly two product names can be pinned from the query. Answers with
+    both prices and stock, then names the cheaper one. Zero LLM tokens.
+    """
+    if not _COMPARE_RE.search(query):
+        return None
+
+    products, chunk_meta, used_chunk_ids = await _load_catalog(db, app_id)
+    if not products:
+        return None
+
+    tokens = _extract_lookup_tokens(query)
+    raw = []
+    for t in tokens:
+        stripped = _strip_variants(t)
+        b = (stripped or t)
+        b = re.sub(r"[\-\.]+$", "", b).strip()
+        if re.search(r"\d", b):
+            raw.append(b)
+    if len(raw) != 2:
+        return None
+
+    # A bare connector artifact ("and 15", "or 10") inherits the other name's
+    # family so it resolves to a real catalog product.
+    names = []
+    for b in raw:
+        head = re.sub(r"[^a-z]", "", b[:10].lower())
+        if head in ("and", "or", "versus", "vs"):
+            sibling = next((n for n in raw if n != b), None)
+            if not sibling:
+                return None
+            fam = re.sub(r"[\d\s\-_]+$", "", sibling)
+            names.append(f"{fam} {b.split()[-1]}")
+        else:
+            names.append(b)
+    if len(set(names)) != 2:
+        return None
+
+    pool = {p["name"].strip().lower(): p for p in products}
+    hits = {}
+    for n in names:
+        for k, p in pool.items():
+            if n in k or k in n:
+                hits[n] = p
+                break
+    if len(hits) != 2:
+        return None
+
+    p1, p2 = list(hits.values())
+    cheaper, dearer = (p1, p2) if p1["price"] <= p2["price"] else (p2, p1)
+    reply = (
+        f"Comparing the two, the {cheaper['name']} is the cheaper option: "
+        f"{cheaper['name']} ({cheaper['price_str']}, {cheaper['stock']}) vs "
+        f"{dearer['name']} ({dearer['price_str']}, {dearer['stock']})."
+    )
+
+    source_chunks = []
+    seen: set[str] = set()
+    for p in (p1, p2):
+        cid = p.get("chunk_id")
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        meta = chunk_meta.get(cid)
+        if meta:
+            source_chunks.append(
+                SourceChunk(
+                    chunk_id=meta["chunk_id"],
+                    content=meta["content"],
+                    score=1.0,
+                    document_source=meta["source_uri"],
+                )
+            )
+    return reply, source_chunks, used_chunk_ids
+
+
 async def _try_catalog_match(
     db: AsyncSession,
     app_id: UUID,
@@ -735,11 +881,46 @@ async def _try_catalog_match(
         pool = [p for p in products if p["name"].strip().lower().startswith(fam)] if fam else products
         if not pool:
             return None
-        che = min(pool, key=lambda p: p["price"])
-        reply = (
-            f"The cheapest {fam or 'item'} we sell is the {che['name']} at "
-            f"{che['price_str']}, currently {che['stock']}."
+
+        # Availability-constrained picks ("cheapest in stock / cheapest available"):
+        # never answer with an out-of-stock model when the user asks for one they
+        # can actually buy — stock words in the query flip the pool to in-stock only.
+        availability_asked = _STOCK_INTENT_RE.search(query) or any(
+            w in query.lower() for w in ("available", "left", "buy now", "to buy", "today", "sold out", "in stock")
         )
+        if availability_asked:
+            in_stock = [p for p in pool if p["stock"] == "in stock"]
+            if in_stock:
+                pool = in_stock
+            else:
+                # Out of everything? Say so honestly instead of touting an OOS best.
+                cheapest = sorted(pool, key=lambda p: p["price"])
+                reply = (
+                    f"Right now every {fam or 'model'} we carry is out of stock, I'm afraid. "
+                    f"The least expensive would be the {cheapest[0]['name']} at {cheapest[0]['price_str']} "
+                    f"when it's back."
+                )
+                return reply, _src_for_catalog_row(cheapest[0], chunk_meta), used_chunk_ids
+
+        che = min(pool, key=lambda p: p["price"])
+        affordable = sorted(
+            (p for p in pool if p["stock"] == "in stock"),
+            key=lambda p: p["price"],
+        )
+        parts = [
+            f"The most affordable {fam or 'item'} available right now is the {che['name']} at "
+            f"{che['price_str']}, and it's currently {che['stock']}."
+        ]
+        if che["stock"] == "out of stock":
+            # Never leave the customer with a dead-end: if the cheapest isn't
+            # available, steer them to the cheapest thing they can actually buy.
+            if affordable_stock := [p for p in pool if p["stock"] == "in stock"]:
+                nxt = min(affordable_stock, key=lambda p: p["price"])
+                parts.append(
+                    f"Since that one's out of stock, the cheapest we could ship you today is the "
+                    f"{nxt['name']} at {nxt['price_str']}."
+                )
+        reply = " ".join(parts)
         return reply, _src_for_catalog_row(che, chunk_meta), used_chunk_ids
 
     # Stock / availability.
@@ -823,9 +1004,7 @@ async def run_query(
     policy_intent = _REFUND_INTENT_RE.search(query_text)
 
     # 0. Persona / "who are you" fast-path (deterministic, no LLM persona leak).
-    if _PERSONA_RE.search(query_text) and not any(
-        kw in query_text.lower() for kw in ("price", "stock", "refund", "return")
-    ):
+    if _PERSONA_RE.search(query_text) and not _PERSONA_PRODUCT_GUARD.search(query_text):
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
         log_entry = UsageLog(
             app_id=app.id,
@@ -915,6 +1094,35 @@ async def run_query(
     budget_ans = await _try_budget_match(db, app.id, query_text) if not policy_intent else None
     if budget_ans:
         reply, source_chunks, used_chunk_ids = budget_ans
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+        log_entry = UsageLog(
+            app_id=app.id,
+            query=query_text,
+            mode=effective_mode,
+            tokens_in=0,
+            tokens_out=0,
+            latency_ms=elapsed_ms,
+            cache_hit=False,
+            retrieved_chunk_ids=used_chunk_ids,
+        )
+        db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=reply, sources=_sources_json(source_chunks), meta={}))
+        await db.commit()
+        return QueryResponse(
+            answer=reply,
+            sources=source_chunks,
+            usage=UsageInfo(
+                tokens_in=0, tokens_out=0, latency_ms=elapsed_ms, chunks_used=len(source_chunks)
+            ),
+            cached=False,
+            tool_calls=None,
+        )
+
+    # 1.4.5 Catalog comparison fast-path: compare two named products (0 tokens).
+    compare_ans = await _try_compare_products(db, app.id, query_text) if not policy_intent else None
+    if compare_ans:
+        reply, source_chunks, used_chunk_ids = compare_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
         log_entry = UsageLog(
             app_id=app.id,
@@ -1168,9 +1376,20 @@ async def run_query(
         tool_calls=tool_calls_log,
     )
 
-    # 4. Cache result in Redis
+    # 4. Cache result in Redis — but only strong answers. Never cache a refusal,
+    # a fallback, or an "cannot be determined" reply: those aren't worth serving
+    # to everyone for an hour, and a corrected answer must not be masked by a
+    # cached low-quality one.
     ttl = settings.DEFAULT_CACHE_TTL
-    await set_cached_response(redis, str(app.id), query_text, response_obj.model_dump(mode="json"), ttl=ttl)
+    low_quality = (
+        ("couldn't find anything" in answer.lower())
+        or ("cannot be determined" in answer.lower())
+        or ("isn't available" in answer.lower())
+        or answer.startswith("Here's the most relevant information I found")
+        or not answer.strip()
+    )
+    if not low_quality:
+        await set_cached_response(redis, str(app.id), query_text, response_obj.model_dump(mode="json"), ttl=ttl)
 
     # 5. Log usage in PostgreSQL database
     log_entry = UsageLog(
