@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.7.0 — Per-app cache controls + inbound webhooks (2026-08-14)
+
+### New
+- **Per-app response cache toggle**: each app has a `cache_enabled` flag (default on). Turning it off makes that app skip both cache reads and writes entirely — useful for apps whose data changes often.
+- **"Use cached" chat toggle**: the console chat now sends `use_cache` per question. Off forces a fresh retrieval + LLM answer even when an identical question was answered before; on (default) returns the cached answer instantly. Only the console honors this for now.
+- **Inbound webhooks**: every app gets a public webhook URL `POST /webhooks/{app_id}/{token}` that answers messages through the exact same RAG pipeline (retrieval, fast-paths, caching, LLM, usage + conversation logging). Accepts a generic `{"message": "..."}` body or a WhatsApp Cloud API message payload and replies synchronously with `{"reply", "cached", "usage"}`.
+- **WhatsApp-style verification handshake**: `GET /webhooks/{app_id}/{token}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...` echoes the challenge when the verify token matches — ready for Meta/WhatsApp linking.
+- **Console webhook manager**: Webhook panel in the app sidebar shows the URL + verify token, enable/disable toggle, and one-click token rotation (old URL stops working immediately). Token is generated lazily on first access (`rag_wh_…`).
+- **Webhook hardening**: 60 req/min per-app Redis rate limit, constant-time token comparison, 404 for wrong/missing tokens, 403 while disabled, and a clear 400 for malformed or text-less payloads.
+
+### Changed
+- `app/routers/query.py`: cache read/write gated on `app.cache_enabled` and `request.use_cache`; low-quality answers still never cached.
+- `app/models.py` / `schema.sql` / `app/main.py`: added `cache_enabled`, `webhook_token`, `webhook_verify_token`, `webhook_enabled` columns with an idempotent migration.
+- `app/static/index.html`: cache toggle in the Apps panel, "Use cached" toggle in the chat header, Webhook panel with copy/toggle/rotate.
+
+### Measured
+- End-to-end curl tests on both live apps (Gymnasiums, StoreKB): handshake echoes challenge; generic + WhatsApp payloads answer correctly; cached repeats return in ~10 ms; disabled → 403, rotated-out token → 404, wrong token → 404, malformed body → 400.
+
 ## v0.6.0 — Human-professional tone + availability-aware catalog answers (2026-08-08)
 
 ### Fixed

@@ -45,6 +45,10 @@ class App(Base):
     max_output_tokens: Mapped[int] = mapped_column(INTEGER, default=800)
     max_agent_tool_calls: Mapped[int] = mapped_column(INTEGER, default=2)
     regex_boost_patterns: Mapped[Any] = mapped_column(JSONB, default=list)
+    cache_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
+    webhook_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    webhook_verify_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    webhook_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

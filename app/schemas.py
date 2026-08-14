@@ -24,6 +24,7 @@ class AppCreate(BaseModel):
     max_output_tokens: int = Field(default=800, ge=50, le=4000)
     max_agent_tool_calls: int = Field(default=2, ge=0, le=5)
     regex_boost_patterns: List[RegexBoostPattern] = Field(default_factory=list)
+    cache_enabled: bool = Field(default=True, description="Master switch: when off, responses are neither read from nor written to the Redis cache")
 
 
 class AppUpdate(BaseModel):
@@ -37,6 +38,7 @@ class AppUpdate(BaseModel):
     max_output_tokens: Optional[float] = Field(None, ge=50, le=4000)
     max_agent_tool_calls: Optional[int] = Field(None, ge=0, le=5)
     regex_boost_patterns: Optional[List[RegexBoostPattern]] = None
+    cache_enabled: Optional[bool] = None
 
 
 class AppResponse(BaseModel):
@@ -51,6 +53,7 @@ class AppResponse(BaseModel):
     max_output_tokens: int
     max_agent_tool_calls: int
     regex_boost_patterns: List[Dict[str, Any]]
+    cache_enabled: bool
     api_key: str
     created_at: datetime
     updated_at: datetime
@@ -88,6 +91,11 @@ class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1)
     top_k: Optional[int] = Field(None, ge=1, le=50)
     mode: Optional[str] = Field(None, pattern="^(simple|agentic)$")
+    use_cache: Optional[bool] = Field(
+        default=None,
+        description="Override cache usage for this request. False forces a fresh answer "
+        "(skips the cache read, still writes on success). None uses the app's cache_enabled.",
+    )
 
 
 class SourceChunk(BaseModel):
@@ -252,3 +260,27 @@ class MessageResponse(BaseModel):
 class ConversationResponse(BaseModel):
     app_id: UUID
     messages: List[MessageResponse]
+
+
+# Webhook Schemas (per-app inbound receiver)
+class WebhookConfigResponse(BaseModel):
+    app_id: UUID
+    enabled: bool
+    url: str
+    token: str
+    verify_token: Optional[str] = None
+
+
+class WebhookUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    regenerate: Optional[bool] = False
+
+
+class WebhookMessage(BaseModel):
+    message: str = Field(..., min_length=1, description="Inbound message text to answer")
+
+
+class WebhookReply(BaseModel):
+    reply: str
+    cached: bool = False
+    usage: UsageInfo

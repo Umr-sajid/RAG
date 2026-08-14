@@ -1058,37 +1058,39 @@ async def run_query(
             tool_calls=None,
         )
 
-    # 1. Check Redis Cache
-    cached_payload = await get_cached_response(redis, str(app.id), query_text)
-    if cached_payload:
-        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
-        if isinstance(cached_payload.get("usage"), dict):
-            cached_payload["usage"]["latency_ms"] = elapsed_ms
+    # 1. Check Redis Cache — only if the app has caching enabled AND the request
+    # did not explicitly ask for a fresh answer (chat "use cached" off).
+    if app.cache_enabled and request.use_cache is not False:
+        cached_payload = await get_cached_response(redis, str(app.id), query_text)
+        if cached_payload:
+            elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+            if isinstance(cached_payload.get("usage"), dict):
+                cached_payload["usage"]["latency_ms"] = elapsed_ms
 
-        # Log cached query hit to usage_logs
-        log_entry = UsageLog(
-            app_id=app.id,
-            query=query_text,
-            mode=effective_mode,
-            tokens_in=cached_payload.get("usage", {}).get("tokens_in", 0),
-            tokens_out=cached_payload.get("usage", {}).get("tokens_out", 0),
-            latency_ms=elapsed_ms,
-            cache_hit=True,
-            retrieved_chunk_ids=[s["chunk_id"] for s in cached_payload.get("sources", [])],
-        )
-        db.add(log_entry)
-        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
-        db.add(Message(
-            app_id=app.id,
-            role="bot",
-            content=cached_payload.get("answer", ""),
-            sources=cached_payload.get("sources", []),
-            meta={"cache_hit": True},
-        ))
-        await db.commit()
+            # Log cached query hit to usage_logs
+            log_entry = UsageLog(
+                app_id=app.id,
+                query=query_text,
+                mode=effective_mode,
+                tokens_in=cached_payload.get("usage", {}).get("tokens_in", 0),
+                tokens_out=cached_payload.get("usage", {}).get("tokens_out", 0),
+                latency_ms=elapsed_ms,
+                cache_hit=True,
+                retrieved_chunk_ids=[s["chunk_id"] for s in cached_payload.get("sources", [])],
+            )
+            db.add(log_entry)
+            db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+            db.add(Message(
+                app_id=app.id,
+                role="bot",
+                content=cached_payload.get("answer", ""),
+                sources=cached_payload.get("sources", []),
+                meta={"cache_hit": True},
+            ))
+            await db.commit()
 
-        cached_payload["cached"] = True
-        return cached_payload
+            cached_payload["cached"] = True
+            return cached_payload
 
     # 1.4 Budget/constraint fast-path: deterministic catalog math (closest/cheapest under $X).
     budget_ans = await _try_budget_match(db, app.id, query_text) if not policy_intent else None
@@ -1388,7 +1390,7 @@ async def run_query(
         or answer.startswith("Here's the most relevant information I found")
         or not answer.strip()
     )
-    if not low_quality:
+    if not low_quality and app.cache_enabled:
         await set_cached_response(redis, str(app.id), query_text, response_obj.model_dump(mode="json"), ttl=ttl)
 
     # 5. Log usage in PostgreSQL database

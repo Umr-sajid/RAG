@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS apps (
     max_output_tokens   INT DEFAULT 800,
     max_agent_tool_calls INT DEFAULT 2,
     regex_boost_patterns JSONB DEFAULT '[]'::jsonb,
+    cache_enabled    BOOLEAN DEFAULT true,
+    webhook_token    VARCHAR(255),
+    webhook_verify_token VARCHAR(255),
+    webhook_enabled  BOOLEAN DEFAULT false,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );

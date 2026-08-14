@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import text
 
 from app.database import close_redis, engine, get_redis
-from app.routers import apps, auth, conversation, dashboard, files, ingest, query, stats
+from app.routers import apps, auth, conversation, dashboard, files, ingest, query, stats, webhooks
 from app.security import require_admin
 
 # Configure Logging
@@ -55,6 +55,32 @@ async def lifespan(app: FastAPI):
         logger.info("messages table ready.")
     except Exception as e:
         logger.warning("Could not ensure messages table: %s", e)
+
+    try:
+        # Ensure cache_enabled column on apps (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS cache_enabled BOOLEAN DEFAULT true"
+            ))
+        logger.info("apps.cache_enabled column ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps.cache_enabled column: %s", e)
+
+    try:
+        # Ensure per-app webhook columns (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS webhook_token VARCHAR(255)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS webhook_verify_token VARCHAR(255)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS webhook_enabled BOOLEAN DEFAULT false"
+            ))
+        logger.info("apps webhook columns ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps webhook columns: %s", e)
 
     try:
         redis = await get_redis()
@@ -107,6 +133,9 @@ app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
 # External clients query/ingest through these with their app's key.
 app.include_router(ingest.router)
 app.include_router(query.router)
+
+# Inbound webhooks - public per-app URLs guarded by the token in the path.
+app.include_router(webhooks.router)
 
 
 @app.get("/login", include_in_schema=False)
