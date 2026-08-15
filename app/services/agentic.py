@@ -137,6 +137,7 @@ async def agentic_query(
         context=context_str,
         max_tokens=app.max_output_tokens or 800,
         app_name=app.name,
+        system_prompt=app.system_prompt or None,
     )
 
     total_tokens_in += gen_res["tokens_in"]

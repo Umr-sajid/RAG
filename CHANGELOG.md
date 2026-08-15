@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.8.1 — Editable per-app answer prompt (2026-08-15)
+
+### New
+- **Editable system prompt per app**: each app can now override the assistant's built-in system prompt (how it answers, what to include, what to avoid). The built-in default is unchanged and stored in `app/services/generation.py` as `DEFAULT_SYSTEM_PROMPT`; apps with no custom prompt keep using it exactly as before.
+- **Console "Prompt" button**: a new header button beside **Usage** (same styling, icon-only on mobile) opens a modal dialog showing the selected app's current prompt with:
+  - a full-width textarea (pre-filled with the app's custom prompt, or the built-in default when none is set),
+  - **Save** — persists the custom prompt for that app,
+  - **Reset to default** — restores the built-in default prompt,
+  - character counter, and app name in the dialog title.
+
+### Changed
+- `app/models.py` / `schema.sql` / `app/main.py`: added `apps.system_prompt` column (nullable, idempotent `ADD COLUMN IF NOT EXISTS` migration for existing DBs).
+- `app/schemas.py`: `system_prompt` added to `AppCreate`, `AppUpdate` (max 20,000 chars; empty string resets to default), and `AppResponse`.
+- `app/routers/apps.py`: `update_app` normalizes empty/whitespace-only prompt to `NULL` (→ default).
+- `app/services/generation.py`: hardcoded system prompt extracted into `DEFAULT_SYSTEM_PROMPT`; `generate_answer` / `_generate_call` accept an optional override.
+- `app/routers/query.py` and `app/services/agentic.py`: pass the app's custom `system_prompt` into generation (falls back to the default when unset).
+- `app/static/index.html`: new `Prompt` header button + modal dialog; state caches the selected app's full record (`state._appDetail`).
+
+### Notes
+- Fast-paths (price/stock/cheapest/order tracking) answer deterministically with 0 tokens and are unaffected by the prompt override. The prompt only affects LLM-synthesized answers.
+- Verified end-to-end: custom prompt changes answer tone via both the API and the webhook; reset restores the default; existing fast-path answers unchanged.
+
 ## v0.8.0 — Company-standard answers + order tracking fast-path (2026-08-15)
 
 ### New

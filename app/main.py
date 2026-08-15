@@ -83,6 +83,16 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure apps webhook columns: %s", e)
 
     try:
+        # Ensure per-app custom system prompt column (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS system_prompt TEXT"
+            ))
+        logger.info("apps.system_prompt column ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps.system_prompt column: %s", e)
+
+    try:
         redis = await get_redis()
         await redis.ping()
         logger.info("Redis connection pool initialized successfully.")

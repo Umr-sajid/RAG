@@ -100,6 +100,8 @@ async def update_app(
         )
 
     update_data = payload.model_dump(exclude_unset=True)
+    if "system_prompt" in update_data and not (update_data["system_prompt"] or "").strip():
+        update_data["system_prompt"] = None
     if "regex_boost_patterns" in update_data and update_data["regex_boost_patterns"] is not None:
         update_data["regex_boost_patterns"] = [
             p.model_dump() if hasattr(p, "model_dump") else p

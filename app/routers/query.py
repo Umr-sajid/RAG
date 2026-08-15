@@ -1672,6 +1672,7 @@ async def run_query(
                         max_tokens=app.max_output_tokens or 800,
                         app_name=app.name,
                         timeout=2.4,
+                        system_prompt=app.system_prompt or None,
                     )
                 except Exception as exc:
                     logger.warning(

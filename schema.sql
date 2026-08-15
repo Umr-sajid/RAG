@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS apps (
     webhook_token    VARCHAR(255),
     webhook_verify_token VARCHAR(255),
     webhook_enabled  BOOLEAN DEFAULT false,
+    system_prompt    TEXT,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );

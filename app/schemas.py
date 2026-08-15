@@ -25,6 +25,7 @@ class AppCreate(BaseModel):
     max_agent_tool_calls: int = Field(default=2, ge=0, le=5)
     regex_boost_patterns: List[RegexBoostPattern] = Field(default_factory=list)
     cache_enabled: bool = Field(default=True, description="Master switch: when off, responses are neither read from nor written to the Redis cache")
+    system_prompt: Optional[str] = Field(None, description="Custom assistant system prompt. None uses the built-in default.")
 
 
 class AppUpdate(BaseModel):
@@ -39,6 +40,7 @@ class AppUpdate(BaseModel):
     max_agent_tool_calls: Optional[int] = Field(None, ge=0, le=5)
     regex_boost_patterns: Optional[List[RegexBoostPattern]] = None
     cache_enabled: Optional[bool] = None
+    system_prompt: Optional[str] = Field(None, max_length=20000, description="Custom assistant system prompt; empty string resets to the built-in default")
 
 
 class AppResponse(BaseModel):
@@ -54,6 +56,7 @@ class AppResponse(BaseModel):
     max_agent_tool_calls: int
     regex_boost_patterns: List[Dict[str, Any]]
     cache_enabled: bool
+    system_prompt: Optional[str] = None
     api_key: str
     created_at: datetime
     updated_at: datetime

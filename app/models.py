@@ -49,6 +49,7 @@ class App(Base):
     webhook_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     webhook_verify_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     webhook_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
+    system_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
