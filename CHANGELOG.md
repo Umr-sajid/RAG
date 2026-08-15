@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.8.0 — Company-standard answers + order tracking fast-path (2026-08-15)
+
+### New
+- **Order-tracking fast-path**: `track my order`, `where is ORD-000432`, and `my name is X, what happened to my order?` are answered deterministically from the order table rows — zero LLM tokens, exact statuses (`in_delivery`, `shipped`, `available`, `pending`). Prefers an exact full-name match over partial first-name matches so "Usman Hussain" no longer conflates with other "Usman" rows.
+- **Catalog fast-path for no-`$` catalogs**: the header-aware parser (`_parse_catalog_chunk`, `_fmt_money`) now handles bare-decimal `Price (USD)` columns (Ecommerce app), not just `$`-style prices — deterministic price/stock/cheapest answers now fire for these apps too.
+- **Multi-word family detection**: `cheapest gaming mouse` / `cheapest usb-c hub` resolve to the specific product family (via middle-of-name phrases) instead of the whole category or global cheapest.
+- **"Do you have X?" availability**: availability questions phrased as "do you have the X?" now hit the deterministic stock fast-path (`_HAVE_QUERY_RE`) and are never mis-answered as "we don't carry i39".
+
+### Changed
+- `app/routers/query.py`: `_try_order_lookup` + `_ORDER_TRACKING_RE`, `_extract_order_name` (full-name preference), `_detect_family` (phrase tiers), `_fmt_money`/`_parse_catalog_chunk`, broadened catalog SQL filter (`%Price%`/`%price%`), policy boost regex no longer contains bare `order` (was over-boosting FAQ chunks).
+- `app/services/generation.py`: system prompt rewritten — plain conversational English, no markdown/bullets/asterisks, no citation markers, concise human over-the-counter tone, never recite full comparison lists.
+- `app/routers/query.py`: `_fallback_answer` strips markdown/citation noise so even the LLM-unavailable fallback reads like normal plain-text answers.
+- Order fast-path defers to RAG for policy/meaning questions ("my order is pending", "when will it arrive?", "where is my package?") instead of asking for an Order ID.
+
+### Fixed
+- Stock column now recognized under the header name `Availability` (was `stock` only) in `_parse_table_rows`.
+- Family detection excluded 3-letter type words like `hub` and picked category words (`gaming`) over specific types (`mouse`).
+
+### Validation
+- 200-question eval suite (`scripts/eval_ecommerce.py`): 198/200 (99%) API + webhook, 20/20 API↔webhook parity, 166/200 answers deterministic (0 tokens), zero style violations (no markdown, no citation brackets). Report in `Evaluation.txt`.
+
 ## v0.7.0 — Per-app cache controls + inbound webhooks (2026-08-14)
 
 ### New

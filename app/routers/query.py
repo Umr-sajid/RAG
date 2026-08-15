@@ -244,7 +244,7 @@ def _parse_table_rows(content: str) -> List[dict]:
     header = [h.strip().lower() for h in lines[0].split("|")]
     name_idx = next((i for i, h in enumerate(header) if "name" in h), None)
     price_idx = next((i for i, h in enumerate(header) if "price" in h or "cost" in h), None)
-    stock_idx = next((i for i, h in enumerate(header) if "stock" in h), None)
+    stock_idx = next((i for i, h in enumerate(header) if "stock" in h or "availab" in h), None)
     id_idx = next((i for i, h in enumerate(header) if h == "id" or (h == "product_id")), None)
     if name_idx is None:
         return []
@@ -405,7 +405,7 @@ async def _try_closest_match(
 
     # Guard: the base's product family must actually exist in the catalog (e.g. "iphone"),
     # otherwise a generic token like "the 10" would spuriously match.
-    if not any(p["name"].strip().lower().startswith(family) for p in products):
+    if not any(_name_in_family(p["name"], family) for p in products):
         return None
 
     candidates_pool = [p for p in products if _num_of(p) is not None]
@@ -574,20 +574,330 @@ def _fmt_amt(v: float) -> str:
     return f"{v:,}"
 
 
+def _fmt_money(raw: str) -> str:
+    """Normalize a raw price cell ('50.18', '2,400$') to a '$'-prefixed string."""
+    amt = _to_amount(re.sub(r"[^\d.,]", "", raw))
+    if amt is None:
+        return raw.strip()
+    if float(amt).is_integer():
+        return f"${int(amt):,}"
+    return f"${amt:,.2f}"
+
+
+def _parse_catalog_chunk(content: str) -> List[dict]:
+    """Parse a pipe-delimited catalog chunk into product row dicts.
+
+    Header-aware when the chunk begins with a column header — handles both the
+    'Price (USD)' format (bare decimals) and the '$'-style format. Falls back
+    to column-agnostic per-line parsing when no header is detected.
+    Returns list of dicts: {name, price(float), price_str, stock}.
+    """
+    lines = [l for l in content.splitlines() if l.strip()]
+    if not lines:
+        return []
+
+    products: List[dict] = []
+
+    # Header-aware pass: locate a header line carrying a price/name column.
+    header_line = None
+    for l in lines[:4]:
+        if "|" in l and any(k in l.lower() for k in ("name", "price", "product")):
+            header_line = l
+            break
+    if header_line:
+        header = [h.strip().lower() for h in header_line.split("|")]
+        name_idx = next(
+            (i for i, h in enumerate(header) if "name" in h and "product id" not in h),
+            None,
+        )
+        price_idx = next((i for i, h in enumerate(header) if "price" in h or "cost" in h), None)
+        stock_idx = next(
+            (i for i, h in enumerate(header) if "stock" in h or "availab" in h),
+            None,
+        )
+        if name_idx is not None and price_idx is not None:
+            start = lines.index(header_line) + 1
+            for l in lines[start:]:
+                if "|" not in l:
+                    continue
+                cols = [c.strip() for c in l.split("|")]
+                if len(cols) <= max(name_idx, price_idx):
+                    continue
+                name = cols[name_idx]
+                if not name or not name[0].isalpha():
+                    continue
+                amt = _to_amount(re.sub(r"[^\d.,]", "", cols[price_idx]))
+                if amt is None:
+                    continue
+                stock_val = (
+                    cols[stock_idx].lower()
+                    if stock_idx is not None and len(cols) > stock_idx
+                    else ""
+                )
+                stock = (
+                    "in stock"
+                    if (
+                        "in_stock" in stock_val
+                        or "available" in stock_val
+                        or stock_val in ("true", "yes", "y", "1")
+                    )
+                    else "out of stock"
+                )
+                products.append(
+                    {
+                        "name": name,
+                        "price": amt,
+                        "price_str": _fmt_money(cols[price_idx]),
+                        "stock": stock,
+                    }
+                )
+            if products:
+                return products
+
+    # Fallback: column-agnostic per-line ($-style format, e.g. Gymnasiums).
+    for l in lines:
+        rec = _product_fields(l)
+        if rec:
+            products.append(rec)
+    return products
+
+
 def _detect_family(query: str, products: List[dict]) -> Optional[str]:
-    """Return the product family named in the query if it exists in the catalog."""
+    """Return the product family named in the query if it exists in the catalog.
+
+    Matching tiers, most specific first:
+      0) multi-word type phrases (e.g. 'gaming mouse', 'usb-c hub',
+         'mechanical keyboard') built from the middle of product names —
+         'cheapest gaming mouse' must resolve to Gaming Mouse models only,
+         never the whole gaming category;
+      1) brand/first-word (e.g. 'iphone');
+      2) single product-type word anywhere in the name (e.g. 'keyboard').
+    """
     fam_counts: dict[str, int] = {}
+    type_counts: dict[str, int] = {}
+    phrase_counts: dict[tuple, int] = {}
     for p in products:
-        w = p["name"].split()[0].lower() if p["name"].split() else ""
-        if w:
-            fam_counts[w] = fam_counts.get(w, 0) + 1
+        name = p["name"].strip().lower()
+        if not name:
+            continue
+        words = name.split()
+        w = words[0]
+        fam_counts[w] = fam_counts.get(w, 0) + 1
+        # Multi-word type phrase: everything after the brand, minus trailing
+        # model tokens (e.g. 'novatech wireless earbuds a21' -> 'wireless earbuds').
+        tail = [t for t in words[1:] if not re.fullmatch(r"[a-z]?\d{1,4}", t)]
+        for i in range(len(tail)):
+            for j in range(i + 2, len(tail) + 1):
+                phrase = tuple(tail[i:j])
+                phrase_counts[phrase] = phrase_counts.get(phrase, 0) + 1
+        # Product-type words appear anywhere in the name (skip model/brand tokens).
+        for tok in words:
+            if re.fullmatch(r"[a-z]{4,}", tok) and tok not in _QUERY_STOPWORDS:
+                type_counts[tok] = type_counts.get(tok, 0) + 1
     if not fam_counts:
         return None
     qwords = set(re.findall(r"[a-z]{2,}", query.lower()))
+    # 0) Multi-word type phrase match — most specific, so 'gaming mouse' beats
+    #    'gaming' and 'mouse' alone, and 'usb-c hub' resolves correctly.
+    for phrase, _cnt in sorted(phrase_counts.items(), key=lambda kv: (-len(kv[0]), -kv[1])):
+        phrase_tokens = {t for w in phrase for t in re.findall(r"[a-z]{2,}", w)}
+        if phrase_tokens and phrase_tokens <= qwords:
+            return " ".join(phrase)
+    # 1) Brand/first-word match.
     for fam, _cnt in sorted(fam_counts.items(), key=lambda kv: -kv[1]):
         if fam in qwords:
             return fam
+    # 2) Product-type word match (e.g. 'keyboard' inside 'NovaTech Keyboard K21').
+    for fam, _cnt in sorted(type_counts.items(), key=lambda kv: -kv[1]):
+        if fam in qwords:
+            return fam
     return None
+
+
+def _name_in_family(name: str, fam: str) -> bool:
+    """True if a product name belongs to the given family.
+
+    Handles both brand-prefix families ('iphone' -> 'Iphone 14') and type-word
+    families ('keyboard' -> 'NovaTech Mechanical Keyboard E65') by checking the
+    prefix OR a whole-word match anywhere in the name.
+    """
+    n = name.strip().lower()
+    if n.startswith(fam):
+        return True
+    return re.search(rf"(?<![a-z]){re.escape(fam)}(?![a-z])", n) is not None
+
+
+_ORDER_ID_RE = re.compile(r"\b(ORD[-_ ]?\d{3,6})\b", re.IGNORECASE)
+_ORDER_TRACKING_RE = re.compile(
+    r"\b(track(?:ing)?|status of my order|where is my order|check (?:on )?my order|"
+    r"my order|the order|this order|order status|track my package|package status|"
+    r"order tracking|check my order|look (?:up|into) my order|find my order|"
+    r"what happened to my order|delivery status|shipment status)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_order_name(query: str, order_rows: List[dict]) -> Optional[str]:
+    """Return a customer name from the query if it matches a known order row.
+
+    Prefers an exact full-name match (e.g. 'Usman Hussain') over a partial
+    first/last-name match so a query mentioning one specific person doesn't get
+    conflated with every other row sharing that first name.
+    """
+    q = query.lower()
+    for row in order_rows:
+        name = (row.get("name") or "").strip()
+        if name and name.lower() in q:
+            return name
+    # Fallback: a distinctive single token shared with only a few rows.
+    best = None
+    best_len = 0
+    for row in order_rows:
+        name = (row.get("name") or "").strip()
+        for part in name.split():
+            if len(part) >= 4 and part.lower() in q and len(part) > best_len:
+                best, best_len = name, len(part)
+    return best
+
+
+async def _try_order_lookup(
+    db: AsyncSession,
+    app_id: UUID,
+    query: str,
+) -> Optional[Tuple[str, List[SourceChunk], List[str]]]:
+    """Deterministic order-tracking fast-path.
+
+    Answers 'track my order / where is ORD-000432 / my name is X' from the
+    order table rows directly — zero LLM tokens, exact status values. Fires
+    only when an explicit order intent and a lookup key (order ID, name, or
+    phone) are present.
+    """
+    if not (_ORDER_TRACKING_RE.search(query) or _ORDER_ID_RE.search(query)):
+        return None
+
+    sql = text("""
+        SELECT c.id AS chunk_id, c.content, c.document_id, d.source_uri
+        FROM chunks c
+        JOIN documents d ON c.document_id = d.id
+        WHERE c.app_id = :app_id
+          AND (c.content LIKE '%ORD-%' OR c.content LIKE '%Order ID%' OR c.content LIKE '%order id%')
+        LIMIT 400
+    """)
+    res = await db.execute(sql, {"app_id": str(app_id)})
+    rows = res.mappings().all()
+
+    order_rows: List[dict] = []
+    chunk_meta: dict[str, dict] = {}
+    for row in rows:
+        cid = str(row["chunk_id"])
+        chunk_meta[cid] = dict(row)
+        lines = row["content"].splitlines()
+        if not lines:
+            continue
+        header = [h.strip().lower() for h in lines[0].split("|")]
+        id_idx = next((i for i, h in enumerate(header) if "order" in h and "id" in h), None)
+        name_idx = next((i for i, h in enumerate(header) if "name" in h), None)
+        num_idx = next((i for i, h in enumerate(header) if "number" in h or "phone" in h), None)
+        status_idx = next((i for i, h in enumerate(header) if "status" in h), None)
+        if id_idx is None or status_idx is None:
+            continue
+        for line in lines[1:]:
+            if "ORD-" not in line and "ORD " not in line:
+                continue
+            cols = [c.strip() for c in line.split("|")]
+            if len(cols) <= max(id_idx, status_idx):
+                continue
+            order_rows.append(
+                {
+                    "order_id": cols[id_idx],
+                    "name": cols[name_idx] if name_idx is not None and len(cols) > name_idx else "",
+                    "number": cols[num_idx] if num_idx is not None and len(cols) > num_idx else "",
+                    "status": cols[status_idx],
+                    "chunk_id": cid,
+                }
+            )
+
+    if not order_rows:
+        return None
+
+    # 1) Explicit Order ID in the query.
+    m = _ORDER_ID_RE.search(query)
+    if m:
+        oid = re.sub(r"[\s\-_]+", "-", m.group(1).upper())
+        for row in order_rows:
+            if row["order_id"].replace(" ", "").upper() == oid.replace(" ", ""):
+                reply = (
+                    f"Your order {row['order_id']} is currently {row['status']}. "
+                    f"I've pulled the latest status for you."
+                )
+                return reply, _src_for_catalog_row(row, chunk_meta), [str(row["chunk_id"])]
+        # Order ID not found — say so plainly.
+        return (
+            f"I couldn't find an order with ID {m.group(1)} in our system. "
+            f"Please double-check the number and try again.",
+            [],
+            [],
+        )
+
+    # 2) Customer name present in the query.
+    name = _extract_order_name(query, order_rows)
+    if name:
+        matches = [r for r in order_rows if r["name"].strip().lower() == name.lower()]
+        if not matches:
+            matches = [r for r in order_rows if name.lower() in r["name"].lower()]
+        if matches:
+            if len(matches) == 1:
+                row = matches[0]
+                reply = (
+                    f"Your order {row['order_id']} is currently {row['status']}. "
+                    f"I've pulled the latest status for you."
+                )
+            else:
+                statuses = "; ".join(
+                    f"{r['order_id']} ({r['status']})" for r in matches
+                )
+                reply = (
+                    f"I found {len(matches)} orders under {name}: {statuses}. "
+                    f"Which one would you like the details for?"
+                )
+            used = list(dict.fromkeys(str(r["chunk_id"]) for r in matches))
+            return reply, [_src_for_catalog_row(r, chunk_meta)[0] for r in matches], used
+
+    # 3) Phone number present in the query.
+    num = re.search(r"\b(\+?\d[\d\s\-]{7,}\d)\b", query)
+    if num:
+        digits = re.sub(r"\D", "", num.group(1))
+        matches = [r for r in order_rows if re.sub(r"\D", "", r.get("number", "")) == digits]
+        if matches:
+            row = matches[0]
+            reply = (
+                f"Your order {row['order_id']} is currently {row['status']}. "
+                f"I've pulled the latest status for you."
+            )
+            return reply, _src_for_catalog_row(row, chunk_meta), [str(row["chunk_id"])]
+
+    # A tracking intent with no usable key is only answered with "please provide
+    # your Order ID" when the user genuinely asked to track — questions that are
+    # really about policy/meaning ("my order is pending", "when will it arrive?",
+    # "where is my package?") have FAQ entries and must NOT be hijacked by the
+    # fast-path. Defer those to the RAG/LLM path.
+    _MEANING_OR_POLICY_WORDS = (
+        "pending", "mean", "means", "meaning", "what does", "what should",
+        "should i", "arrive", "arrival", "delay", "delayed", "late",
+        "package", "cancel", "cancellation", "refund", "return", "change my",
+        "address", "policy", "when will", "how long", "fee", "tax", "payment",
+        "refunded", "delivered",
+    )
+    if any(w in query.lower() for w in _MEANING_OR_POLICY_WORDS):
+        return None
+
+    # Order intent but no usable key — ask for the identifier.
+    return (
+        "I can help you track your order. Could you share your Order ID? "
+        "If you don't have it handy, your full name and phone number work too.",
+        [],
+        [],
+    )
 
 
 async def _try_budget_match(
@@ -610,7 +920,7 @@ async def _try_budget_match(
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
         WHERE c.app_id = :app_id
-          AND c.content LIKE '%$%'
+          AND (c.content LIKE '%$%' OR c.content LIKE '%Price%' OR c.content LIKE '%price%')
           AND c.content LIKE '%|%'
         LIMIT 800
     """)
@@ -623,10 +933,7 @@ async def _try_budget_match(
     for row in rows:
         cid = str(row["chunk_id"])
         chunk_meta[cid] = dict(row)
-        for line in row["content"].splitlines():
-            rec = _product_fields(line)
-            if not rec:
-                continue
+        for rec in _parse_catalog_chunk(row["content"]):
             rec["chunk_id"] = cid
             products.append(rec)
             if cid not in used_chunk_ids:
@@ -637,7 +944,7 @@ async def _try_budget_match(
 
     family = _detect_family(query, products)
     if family:
-        family_products = [p for p in products if p["name"].strip().lower().startswith(family)]
+        family_products = [p for p in products if _name_in_family(p["name"], family)]
         if not family_products:
             return None
         products = family_products
@@ -698,7 +1005,7 @@ async def _load_catalog(
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
         WHERE c.app_id = :app_id
-          AND c.content LIKE '%$%'
+          AND (c.content LIKE '%$%' OR c.content LIKE '%Price%' OR c.content LIKE '%price%')
           AND c.content LIKE '%|%'
         LIMIT 800
     """)
@@ -710,10 +1017,7 @@ async def _load_catalog(
     for row in res.mappings().all():
         cid = str(row["chunk_id"])
         chunk_meta[cid] = dict(row)
-        for line in row["content"].splitlines():
-            rec = _product_fields(line)
-            if not rec:
-                continue
+        for rec in _parse_catalog_chunk(row["content"]):
             rec["chunk_id"] = cid
             products.append(rec)
             if cid not in used_chunk_ids:
@@ -865,7 +1169,7 @@ async def _try_catalog_match(
     Answers from the parsed table rows directly (no LLM, no tokens), eliminating
     the rate-limit latency and hallucination risk on common catalog questions.
     """
-    stock_intent = _STOCK_INTENT_RE.search(query)
+    stock_intent = _STOCK_INTENT_RE.search(query) or _HAVE_QUERY_RE.search(query)
     price_intent = _LOOKUP_HINT_RE.search(query)
     cheap_intent = _CHEAPEST_INTENT_RE.search(query)
     if not (stock_intent or cheap_intent or price_intent):
@@ -878,7 +1182,7 @@ async def _try_catalog_match(
     # Cheapest (global or per-family), overrides price/stock wording.
     if cheap_intent:
         fam = _detect_family(query, products)
-        pool = [p for p in products if p["name"].strip().lower().startswith(fam)] if fam else products
+        pool = [p for p in products if _name_in_family(p["name"], fam)] if fam else products
         if not pool:
             return None
 
@@ -973,12 +1277,17 @@ def _fallback_answer(query: str, reranked: List[ChunkScore]) -> str:
         )
     top = reranked[0]
     content = top.content.strip()
+    # Strip markdown/citation noise so the fallback reads like the normal
+    # plain-text answers instead of raw retrieval output.
+    content = re.sub(r"^[#>*\-]\s*", "", content, flags=re.MULTILINE)
+    content = re.sub(r"\[\s*\d+(?:\s*[,\-]\s*\d+)*\s*\]", "", content)
+    content = re.sub(r"\s{2,}", " ", content).strip()
     if "product_name" in content and "|" in content:
-        snippet = "\n".join(content.splitlines()[:7])
+        snippet = " ".join(content.splitlines()[:7])
     else:
         snippet = content[:400]
     return (
-        f"Here's the most relevant information I found:\n\n{snippet}\n\n"
+        f"Here's what I found on that:\n\n{snippet}\n\n"
         "(A full answer couldn't be generated because the language service is temporarily unavailable.)"
     )
 
@@ -1053,6 +1362,37 @@ async def run_query(
             sources=[],
             usage=UsageInfo(
                 tokens_in=0, tokens_out=0, latency_ms=elapsed_ms, chunks_used=0
+            ),
+            cached=False,
+            tool_calls=None,
+        )
+
+    # 0. Order-tracking fast-path: 'track my order', 'where is ORD-000432',
+    # 'my name is X, what happened to my order?' — answered deterministically
+    # from the order table rows (no LLM, exact statuses).
+    order_ans = await _try_order_lookup(db, app.id, query_text)
+    if order_ans:
+        reply, source_chunks, used_chunk_ids = order_ans
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+        log_entry = UsageLog(
+            app_id=app.id,
+            query=query_text,
+            mode=effective_mode,
+            tokens_in=0,
+            tokens_out=0,
+            latency_ms=elapsed_ms,
+            cache_hit=False,
+            retrieved_chunk_ids=used_chunk_ids,
+        )
+        db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+        db.add(Message(app_id=app.id, role="bot", content=reply, sources=_sources_json(source_chunks), meta={}))
+        await db.commit()
+        return QueryResponse(
+            answer=reply,
+            sources=source_chunks,
+            usage=UsageInfo(
+                tokens_in=0, tokens_out=0, latency_ms=elapsed_ms, chunks_used=len(source_chunks)
             ),
             cached=False,
             tool_calls=None,
@@ -1253,7 +1593,7 @@ async def run_query(
             context_budget = max(context_budget, 4000)
             exact_enabled = False
             search_patterns.append(
-                {"pattern": r"\b(refund|return|day(s)?|within|window|deduct|shipping|courier|receipt|invoice|exchange|cancel|deposit|stock|purchase|order)\b", "boost": 2.2}
+                {"pattern": r"\b(refund|return|day(s)?|within|window|deduct|shipping|courier|receipt|invoice|exchange|cancel|deposit|stock|purchase)\b", "boost": 2.2}
             )
 
         # Hybrid search (BM25 + pgvector + RRF + Regex Boost + exact-match)
