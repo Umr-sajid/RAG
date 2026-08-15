@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.8.2 — App & file enable/disable toggles (2026-08-15)
+
+### New
+- **App On/Off switch**: every app has an `enabled` flag (default on). When an app is **Off** it stops answering — both `POST /query` and the webhook return `403 "This app is currently disabled…"` — without deleting anything. Flip it back **On** and it resumes instantly.
+- **File On/Off switch**: every uploaded/embedded file has an `enabled` flag (default on). When a file is **Off** its chunks are excluded from *all* retrieval — the LLM search, the exact-match lookup, and every deterministic fast-path (catalog, budget, order tracking) — so it effectively vanishes from answers while remaining in the app. Flip back **On** to include it again.
+- Console toggles styled like the existing cache/webhook buttons: **Status → App enabled** in the sidebar, and a per-file **On/Off** button in the Files list (disabled files are dimmed with a strikethrough name).
+
+### Changed
+- `app/models.py`, `schema.sql`, `app/main.py`: added `apps.enabled` and `documents.enabled` columns (idempotent `ADD COLUMN IF NOT EXISTS` migrations).
+- `app/schemas.py`: `enabled` added to `AppCreate`/`AppUpdate`/`AppResponse` and `FileResponse`; new `FileToggleRequest`.
+- `app/auth.py` (`verify_api_key`) and `app/routers/webhooks.py` (`_load_app`): reject disabled apps with `403`.
+- `app/services/retrieval.py` and `app/routers/query.py`: all chunk SQL now filters `d.enabled = true` (hybrid BM25/vector, exact-match, catalog, budget, order fast-paths).
+- `app/routers/files.py`: `list_files` returns `enabled`; new `PUT /apps/{app_id}/files/{doc_id}/enabled` toggles a file; cache invalidated on toggle.
+- `app/static/index.html`: `Status → App enabled` toggle (sidebar) + per-file On/Off button (files list, responsive).
+
+### Notes
+- Toggling a file invalidates that app's Redis cache so the next answer reflects the change.
+- Disabling a file does not delete its chunks — content, file viewer, and chunk count remain intact.
+
 ## v0.8.1 — Editable per-app answer prompt (2026-08-15)
 
 ### New

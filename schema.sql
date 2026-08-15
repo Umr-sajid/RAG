@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS apps (
     webhook_verify_token VARCHAR(255),
     webhook_enabled  BOOLEAN DEFAULT false,
     system_prompt    TEXT,
+    enabled          BOOLEAN DEFAULT true,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS documents (
     source_uri      TEXT,
     content_hash    VARCHAR(64) NOT NULL,
     metadata_       JSONB DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN DEFAULT true,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now(),
     UNIQUE (app_id, content_hash)

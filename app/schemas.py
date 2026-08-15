@@ -26,6 +26,7 @@ class AppCreate(BaseModel):
     regex_boost_patterns: List[RegexBoostPattern] = Field(default_factory=list)
     cache_enabled: bool = Field(default=True, description="Master switch: when off, responses are neither read from nor written to the Redis cache")
     system_prompt: Optional[str] = Field(None, description="Custom assistant system prompt. None uses the built-in default.")
+    enabled: bool = Field(default=True, description="When off, the app answers no queries/webhooks (fast 403)")
 
 
 class AppUpdate(BaseModel):
@@ -41,6 +42,7 @@ class AppUpdate(BaseModel):
     regex_boost_patterns: Optional[List[RegexBoostPattern]] = None
     cache_enabled: Optional[bool] = None
     system_prompt: Optional[str] = Field(None, max_length=20000, description="Custom assistant system prompt; empty string resets to the built-in default")
+    enabled: Optional[bool] = Field(None, description="Set False to disable the app (no answers), True to re-enable")
 
 
 class AppResponse(BaseModel):
@@ -57,6 +59,7 @@ class AppResponse(BaseModel):
     regex_boost_patterns: List[Dict[str, Any]]
     cache_enabled: bool
     system_prompt: Optional[str] = None
+    enabled: bool = True
     api_key: str
     created_at: datetime
     updated_at: datetime
@@ -208,10 +211,15 @@ class FileResponse(BaseModel):
     size_bytes: Optional[int] = None
     chunks: int = 0
     source_uri: Optional[str] = None
+    enabled: bool = True
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class FileToggleRequest(BaseModel):
+    enabled: bool = Field(..., description="True to include this file's chunks in answers, False to exclude them")
 
 
 # Anti-clustered upload job status for the multi-file UI

@@ -50,6 +50,7 @@ class App(Base):
     webhook_verify_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     webhook_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
     system_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -83,6 +84,7 @@ class Document(Base):
     source_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     content_hash: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
     metadata_: Mapped[Any] = mapped_column("metadata_", JSONB, default=dict)
+    enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

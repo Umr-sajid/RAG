@@ -343,7 +343,7 @@ async def _try_closest_match(
         SELECT c.id AS chunk_id, c.content, c.document_id, d.source_uri
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
-        WHERE c.app_id = :app_id AND ({where_clause})
+        WHERE c.app_id = :app_id AND d.enabled = true AND ({where_clause})
         LIMIT :limit
     """)
     res = await db.execute(sql, params)
@@ -357,7 +357,7 @@ async def _try_closest_match(
             SELECT c.id AS chunk_id, c.content, c.document_id, d.source_uri
             FROM chunks c
             JOIN documents d ON c.document_id = d.id
-            WHERE c.app_id = :app_id AND c.content ~* :fam
+            WHERE c.app_id = :app_id AND d.enabled = true AND c.content ~* :fam
             LIMIT 200
         """)
         res2 = await db.execute(sql2, {"app_id": str(app_id), "fam": fam_pattern})
@@ -780,6 +780,7 @@ async def _try_order_lookup(
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
         WHERE c.app_id = :app_id
+          AND d.enabled = true
           AND (c.content LIKE '%ORD-%' OR c.content LIKE '%Order ID%' OR c.content LIKE '%order id%')
         LIMIT 400
     """)
@@ -920,6 +921,7 @@ async def _try_budget_match(
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
         WHERE c.app_id = :app_id
+          AND d.enabled = true
           AND (c.content LIKE '%$%' OR c.content LIKE '%Price%' OR c.content LIKE '%price%')
           AND c.content LIKE '%|%'
         LIMIT 800
@@ -1005,6 +1007,7 @@ async def _load_catalog(
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
         WHERE c.app_id = :app_id
+          AND d.enabled = true
           AND (c.content LIKE '%$%' OR c.content LIKE '%Price%' OR c.content LIKE '%price%')
           AND c.content LIKE '%|%'
         LIMIT 800

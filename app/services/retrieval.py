@@ -66,7 +66,7 @@ async def _exact_match_lookup(
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
         LEFT JOIN chunks p ON c.parent_chunk_id = p.id
-        WHERE c.app_id = :app_id AND ({where_clause})
+        WHERE c.app_id = :app_id AND d.enabled = true AND ({where_clause})
         LIMIT :limit
     """)
     res = await db.execute(sql, params)
@@ -107,6 +107,7 @@ async def hybrid_search(
         JOIN documents d ON c.document_id = d.id
         LEFT JOIN chunks p ON c.parent_chunk_id = p.id
         WHERE c.app_id = :app_id
+          AND d.enabled = true
           AND c.tsv @@ plainto_tsquery('english', :query)
         ORDER BY bm25_score DESC
         LIMIT :limit
@@ -127,6 +128,7 @@ async def hybrid_search(
         JOIN documents d ON c.document_id = d.id
         LEFT JOIN chunks p ON c.parent_chunk_id = p.id
         WHERE c.app_id = :app_id
+          AND d.enabled = true
           AND c.embedding IS NOT NULL
         ORDER BY c.embedding <=> CAST(:embedding AS vector) ASC
         LIMIT :limit

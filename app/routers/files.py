@@ -17,7 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import async_session_factory, get_db, get_redis
 from app.models import App, Chunk, Document
-from app.schemas import FileContentResponse, FileResponse, UploadJob, UploadJobsResponse
+from app.schemas import (
+    FileContentResponse,
+    FileResponse,
+    FileToggleRequest,
+    UploadJob,
+    UploadJobsResponse,
+)
 from app.services.caching import invalidate_app_cache
 from app.services.fileparser import (
     MAX_FILE_BYTES,
@@ -178,6 +184,7 @@ async def list_files(
             Document.id,
             Document.source_uri,
             Document.metadata_,
+            Document.enabled,
             Document.created_at,
             func.count(Chunk.id).label("chunk_count"),
         )
@@ -199,6 +206,7 @@ async def list_files(
                 size_bytes=meta.get("size_bytes"),
                 chunks=int(row.chunk_count or 0),
                 source_uri=row.source_uri,
+                enabled=bool(row.enabled),
                 created_at=row.created_at,
             )
         )
@@ -257,6 +265,49 @@ async def delete_file(
     await db.commit()
     await invalidate_app_cache(redis, str(app.id))
     return None
+
+
+@router.put("/{app_id}/files/{doc_id}/enabled", response_model=FileResponse)
+async def set_file_enabled(
+    app_id: UUID,
+    doc_id: UUID,
+    payload: FileToggleRequest,
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """Enable/disable a file's chunks for answers without deleting them."""
+    app = await _get_app(app_id, db)
+    stmt = select(Document).where(
+        Document.id == doc_id, Document.app_id == app.id
+    )
+    document = (await db.execute(stmt)).scalar_one_or_none()
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="File not found in this app.",
+        )
+    document.enabled = payload.enabled
+    await db.commit()
+    await db.refresh(document)
+    await invalidate_app_cache(redis, str(app.id))
+
+    chunk_count = (
+        await db.execute(
+            select(func.count(Chunk.id)).where(Chunk.document_id == document.id)
+        )
+    ).scalar_one()
+
+    meta = dict(document.metadata_ or {})
+    return FileResponse(
+        id=document.id,
+        filename=meta.get("filename") or _uri_name(document.source_uri),
+        file_type=meta.get("file_type") or _guess_type(document.source_uri),
+        size_bytes=meta.get("size_bytes"),
+        chunks=int(chunk_count or 0),
+        source_uri=document.source_uri,
+        enabled=bool(document.enabled),
+        created_at=document.created_at,
+    )
 
 
 def _guess_type(source_uri: Optional[str]) -> str:

@@ -59,6 +59,11 @@ async def _load_app(app_id: UUID, token: str, db: AsyncSession) -> App:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Webhook is disabled for this app.",
         )
+    if not app.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This app is currently disabled. Enable it in the console to resume answering.",
+        )
     return app
 
 

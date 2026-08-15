@@ -31,4 +31,10 @@ async def verify_api_key(
             detail="Invalid or missing X-API-Key header.",
         )
 
+    if not app.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This app is currently disabled. Enable it in the console to resume answering.",
+        )
+
     return app

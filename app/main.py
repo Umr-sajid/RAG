@@ -93,6 +93,26 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure apps.system_prompt column: %s", e)
 
     try:
+        # Ensure per-app enabled toggle (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT true"
+            ))
+        logger.info("apps.enabled column ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps.enabled column: %s", e)
+
+    try:
+        # Ensure per-file enabled toggle (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE documents ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT true"
+            ))
+        logger.info("documents.enabled column ready.")
+    except Exception as e:
+        logger.warning("Could not ensure documents.enabled column: %s", e)
+
+    try:
         redis = await get_redis()
         await redis.ping()
         logger.info("Redis connection pool initialized successfully.")
