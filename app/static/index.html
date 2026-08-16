@@ -448,7 +448,8 @@
   <section class="chat">
     <div class="chat-head">
       <span class="title" id="chatTitle">Ask your data</span>
-      <button class="btn sm" id="btnCacheToggle" title="Toggle cached answers in this chat (on = reuse cached answers, off = always fresh)" style="display:none">Cache: on</button>
+      <button class="btn sm" id="btnCacheStore" title="Cache questions: on = save this question+answer to the cache, off = never cache (default)" style="display:none">Cache Qs: off</button>
+      <button class="btn sm" id="btnCacheUse" title="Use cached answers: on = reuse cached answers when available, off = always a fresh answer (default)" style="display:none">Use cache: off</button>
       <button class="btn sm" id="btnClearChat">Clear chat</button>
     </div>
     <div id="messages">
@@ -514,7 +515,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let state = { appId: null, apiKey: null, appName: null };
-let chatCacheOn = true; // chat-level "use cached answers" toggle (per session, default on)
+let chatCacheStore = false; // chat-level "cache this question" toggle (write, default off)
+let chatCacheUse = false; // chat-level "reuse cached answers" toggle (read, default off)
 
 /* ---------------- helpers ---------------- */
 function toast(msg, type = "error", ms = 3800) {
@@ -800,8 +802,9 @@ async function selectApp(id, nameHint) {
     $("btnCacheApp").style.display = "";
     $("btnCacheApp").textContent = a.cache_enabled ? "On" : "Off";
     $("btnCacheApp").classList.toggle("primary", !!a.cache_enabled);
-    $("btnCacheToggle").style.display = "";
-    renderCacheToggleLabel();
+    $("btnCacheStore").style.display = "";
+    $("btnCacheUse").style.display = "";
+    renderCacheToggleLabels();
     toast("App selected: " + a.name, "ok", 2200);
     loadApps();
     updateAppBadge();
@@ -827,7 +830,8 @@ async function deleteApp(id, name) {
           $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
           $("btnEnabledApp").style.display = "none";
           $("btnCacheApp").style.display = "none";
-          $("btnCacheToggle").style.display = "none";
+          $("btnCacheStore").style.display = "none";
+          $("btnCacheUse").style.display = "none";
           renderWebhook(null);
           $("appName").placeholder = "New app name, e.g. gym";
           $("btnRenameApp").style.display = "none";
@@ -857,7 +861,8 @@ $("btnCreateApp").onclick = async () => {
     $("btnCacheApp").style.display = "";
     $("btnCacheApp").textContent = a.cache_enabled ? "On" : "Off";
     $("btnCacheApp").classList.toggle("primary", !!a.cache_enabled);
-    $("btnCacheToggle").style.display = "";
+    $("btnCacheStore").style.display = "";
+    $("btnCacheUse").style.display = "";
     localStorage.setItem("rag_key_" + a.id, a.api_key);
     localStorage.setItem("rag_app", a.id);
     $("appId").value = a.id;
@@ -1115,15 +1120,23 @@ $("cfScrim").addEventListener("click", (e) => { if (e.target === $("cfScrim")) c
 $("cfOk").onclick = () => { const a = _cfAction; closeConfirm(); if (a) a(); };
 
 /* ---------------- chat ---------------- */
-function renderCacheToggleLabel() {
-  const b = $("btnCacheToggle");
-  b.textContent = chatCacheOn ? "Cache: on" : "Cache: off";
-  b.classList.toggle("primary", chatCacheOn);
+function renderCacheToggleLabels() {
+  const s = $("btnCacheStore");
+  s.textContent = chatCacheStore ? "Cache Qs: on" : "Cache Qs: off";
+  s.classList.toggle("primary", chatCacheStore);
+  const u = $("btnCacheUse");
+  u.textContent = chatCacheUse ? "Use cache: on" : "Use cache: off";
+  u.classList.toggle("primary", chatCacheUse);
 }
-$("btnCacheToggle").onclick = () => {
-  chatCacheOn = !chatCacheOn;
-  renderCacheToggleLabel();
-  toast(chatCacheOn ? "Cached answers ON — repeated questions reuse the cache" : "Cached answers OFF — every question gets a fresh answer", "ok", 2600);
+$("btnCacheStore").onclick = () => {
+  chatCacheStore = !chatCacheStore;
+  renderCacheToggleLabels();
+  toast(chatCacheStore ? "Cache questions ON — this question+answer will be saved for reuse" : "Cache questions OFF — nothing gets cached (default)", "ok", 2600);
+};
+$("btnCacheUse").onclick = () => {
+  chatCacheUse = !chatCacheUse;
+  renderCacheToggleLabels();
+  toast(chatCacheUse ? "Use cached answers ON — repeated questions reuse cached answers" : "Use cached answers OFF — every question gets a fresh answer (default)", "ok", 2600);
 };
 $("btnCacheApp").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
@@ -1226,7 +1239,7 @@ async function sendQuery() {
     const d = await api("/query/" + state.appId, {
       method: "POST",
       headers: { "X-API-Key": state.apiKey },
-      body: JSON.stringify({ query: q, use_cache: chatCacheOn })
+      body: JSON.stringify({ query: q, use_cache: chatCacheUse, store_cache: chatCacheStore })
     });
     pending.querySelector(".loading-dots").remove();
     const sourcesHtml = (d.sources && d.sources.length) ? `

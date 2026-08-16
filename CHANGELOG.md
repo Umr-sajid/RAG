@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.8.3 — Independent cache controls, mouse-pad family fix, cleaner sources (2026-08-16)
+
+### New
+- **Two separate cache buttons in the chat** (instead of one combined toggle):
+  - **Cache Qs** (default OFF) — "caching the questions": when ON, this question+answer is written to the Redis cache for later reuse; when OFF (default) nothing is ever cached.
+  - **Use cache** (default OFF) — "getting cached answers": when ON, repeated questions reuse a cached answer; when OFF (default) every question gets a fresh answer.
+- Both controls are also exposed to the API, so curl/webhook callers get the same behavior: `use_cache: true` (read) and `store_cache: true` (write). No cache read or write happens by default — caching is now strictly opt-in.
+
+### Changed
+- `app/schemas.py`: `QueryRequest` gained `store_cache`; `use_cache` now means "read a cached answer" only when explicitly `true`.
+- `app/routers/query.py`: cache read is gated on `use_cache is True` and cache write on `store_cache is True` (both still respect the app's `cache_enabled` master switch). Previously `use_cache` defaulted to *on*, so a query without the flag could return stale cached answers even when the chat button was off.
+- `app/static/index.html`: chat head now shows **Cache Qs** and **Use cache** buttons (default off), replacing the old single toggle; `sendQuery` sends both flags.
+- **Family-detection fix**: `_name_in_family` now requires a single type word (e.g. `mouse`) to be the *terminal* type word of the product name, so "cheapest mouse" resolves to **Gaming Mouse** models instead of the cheaper **RGB Mouse Pad** (a pad, not a mouse). Multi-word phrases (`gaming mouse`, `usb-c hub`) and brand-prefix families (`iphone`) are unchanged.
+- **Cleaner sources**: the main RAG path now surfaces only the top 3 source chunks by relevance score, so FAQ/policy answers no longer list a wall of low-score neighbors (price rules, comparison helpers, etc.) that didn't support the answer.
+
+### Fixed
+- "Cheapest mouse" now returns the actual cheapest mouse (Apex Gaming Mouse F86 @ $99.12) instead of an RGB Mouse Pad.
+- Turning the cache "off" now really means off: no cached answers are read and nothing is written unless the caller opts in.
+
+### Notes
+- Re-ran the 200-question Ecommerce evaluation: **198/200 passed** (up from 197); the 2 remaining failures are accepted FAQ wording-variance non-issues (documented in the report appendix). API↔webhook parity 19/20 (1 LLM-phrasing difference, non-deterministic).
+- `scripts/eval_ecommerce.py`: cheapest-per-family expectations now mirror the terminal-word family logic, so the eval itself no longer expects a mouse pad for "cheapest mouse".
+
 ## v0.8.2 — App & file enable/disable toggles (2026-08-15)
 
 ### New

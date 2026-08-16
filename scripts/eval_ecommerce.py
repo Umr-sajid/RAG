@@ -151,10 +151,21 @@ def build_questions(products, orders, faq_lines, target=200):
             {"product_id": p["id"], "stock": expected_stock})
 
     # A3 cheapest per family (20) — expect the family name + its min price.
+    # Family membership mirrors the app: a single type word must be the terminal
+    # type word of the product name, so "Mouse" matches "Gaming Mouse" but not
+    # "RGB Mouse Pad" (a pad, not a mouse).
+    def in_family(name, fam):
+        n = name.strip().lower()
+        if n.startswith(fam.lower()):
+            return True
+        if " " in fam:
+            return re.search(rf"(?<![a-z]){re.escape(fam.lower())}(?![a-z])", n) is not None
+        words = [w for w in n.split() if not re.fullmatch(r"[a-z]?\d{1,4}", w)]
+        return bool(words) and words[-1] == fam.lower()
+
     fam_names = {}
     for f in FAMILIES:
-        fw = f.lower()
-        pool = [p for p in products if fw in p["name"].lower()]
+        pool = [p for p in products if in_family(p["name"], f)]
         if not pool:
             continue
         in_stock = [p for p in pool if p["stock"] == "in_stock"]

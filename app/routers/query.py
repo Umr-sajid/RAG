@@ -404,8 +404,14 @@ async def _try_closest_match(
         return None
 
     # Guard: the base's product family must actually exist in the catalog (e.g. "iphone"),
-    # otherwise a generic token like "the 10" would spuriously match.
-    if not any(_name_in_family(p["name"], family) for p in products):
+    # otherwise a generic token like "the 10" would spuriously match. Lenient on
+    # purpose: this only confirms the family is present, it doesn't filter the pool.
+    if not any(
+        n.startswith(family)
+        or re.search(rf"(?<![a-z]){re.escape(family)}(?![a-z])", n)
+        for p in products
+        for n in [p["name"].strip().lower()]
+    ):
         return None
 
     candidates_pool = [p for p in products if _num_of(p) is not None]
@@ -718,13 +724,20 @@ def _name_in_family(name: str, fam: str) -> bool:
     """True if a product name belongs to the given family.
 
     Handles both brand-prefix families ('iphone' -> 'Iphone 14') and type-word
-    families ('keyboard' -> 'NovaTech Mechanical Keyboard E65') by checking the
-    prefix OR a whole-word match anywhere in the name.
+    families. For a multi-word phrase family ('gaming mouse', 'usb-c hub') a
+    whole-phrase match is used. For a single type word ('mouse') the word must
+    be the TERMINAL type word of the product name, so 'mouse' matches
+    'Apex Gaming Mouse F86' but not 'NovaTech RGB Mouse Pad A71' (a pad, not a
+    mouse).
     """
     n = name.strip().lower()
     if n.startswith(fam):
         return True
-    return re.search(rf"(?<![a-z]){re.escape(fam)}(?![a-z])", n) is not None
+    if " " in fam:
+        return re.search(rf"(?<![a-z]){re.escape(fam)}(?![a-z])", n) is not None
+    # Single type-word family: fam must be the last non-model word in the name.
+    words = [w for w in n.split() if not re.fullmatch(r"[a-z]?\d{1,4}", w)]
+    return bool(words) and words[-1] == fam
 
 
 _ORDER_ID_RE = re.compile(r"\b(ORD[-_ ]?\d{3,6})\b", re.IGNORECASE)
@@ -1402,8 +1415,10 @@ async def run_query(
         )
 
     # 1. Check Redis Cache — only if the app has caching enabled AND the request
-    # did not explicitly ask for a fresh answer (chat "use cached" off).
-    if app.cache_enabled and request.use_cache is not False:
+    # explicitly asked to reuse cached answers (chat "use cached" on). No cache
+    # read happens by default — fresh answers are always generated unless the
+    # caller opts in with use_cache: true.
+    if app.cache_enabled and request.use_cache is True:
         cached_payload = await get_cached_response(redis, str(app.id), query_text)
         if cached_payload:
             elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -1707,25 +1722,33 @@ async def run_query(
 
     elapsed_ms = int((time.perf_counter() - start_time) * 1000)
 
+    # Surface only the most relevant source chunks — low-score FAQ/policy
+    # neighbors (price rules, comparison helpers, etc.) add noise and bury the
+    # chunk that actually supports the answer.
+    MAX_SOURCES = 3
+    shown_sources = sorted(sources, key=lambda s: s.score, reverse=True)[:MAX_SOURCES]
+
     usage_info = UsageInfo(
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         latency_ms=elapsed_ms,
-        chunks_used=len(sources),
+        chunks_used=len(shown_sources),
     )
 
     response_obj = QueryResponse(
         answer=answer,
-        sources=sources,
+        sources=shown_sources,
         usage=usage_info,
         cached=False,
         tool_calls=tool_calls_log,
     )
 
-    # 4. Cache result in Redis — but only strong answers. Never cache a refusal,
-    # a fallback, or an "cannot be determined" reply: those aren't worth serving
-    # to everyone for an hour, and a corrected answer must not be masked by a
-    # cached low-quality one.
+    # 4. Cache result in Redis — only when the caller explicitly opted in to
+    #    caching this question (chat "cache questions" on) AND the app has
+    #    caching enabled. Also never cache a refusal, a fallback, or an
+    #    "cannot be determined" reply: those aren't worth serving to everyone
+    #    for an hour, and a corrected answer must not be masked by a cached
+    #    low-quality one.
     ttl = settings.DEFAULT_CACHE_TTL
     low_quality = (
         ("couldn't find anything" in answer.lower())
@@ -1734,7 +1757,7 @@ async def run_query(
         or answer.startswith("Here's the most relevant information I found")
         or not answer.strip()
     )
-    if not low_quality and app.cache_enabled:
+    if not low_quality and app.cache_enabled and request.store_cache is True:
         await set_cached_response(redis, str(app.id), query_text, response_obj.model_dump(mode="json"), ttl=ttl)
 
     # 5. Log usage in PostgreSQL database

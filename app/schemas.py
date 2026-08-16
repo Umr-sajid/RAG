@@ -99,8 +99,15 @@ class QueryRequest(BaseModel):
     mode: Optional[str] = Field(None, pattern="^(simple|agentic)$")
     use_cache: Optional[bool] = Field(
         default=None,
-        description="Override cache usage for this request. False forces a fresh answer "
-        "(skips the cache read, still writes on success). None uses the app's cache_enabled.",
+        description="Read cached answers for this request. True returns a cached answer "
+        "when one exists. False/None always generates a fresh answer. Also gated by the "
+        "app's cache_enabled master switch.",
+    )
+    store_cache: Optional[bool] = Field(
+        default=None,
+        description="Write this question+answer to the cache. True stores it for later "
+        "reuse (only strong answers are ever cached). False/None does not write. Also "
+        "gated by the app's cache_enabled master switch.",
     )
 
 
