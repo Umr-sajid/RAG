@@ -1,7 +1,7 @@
 ========================================================================
   ECOMMERCE APP — RAG EVALUATION REPORT (200-QUESTION SUITE)
 ========================================================================
-  Generated: 2026-08-16 19:12:16
+  Generated: 2026-08-17 13:40:36
   Base URL:  http://localhost:8000
   App ID:    9d2cd782-4464-4c07-a87f-911ad5c89146
   Endpoints: API /query/9d2cd782-4464-4c07-a87f-911ad5c89146  +  Webhook /webhooks/9d2cd782-4464-4c07-a87f-911ad5c89146/<token>
@@ -11,13 +11,13 @@
 1. OVERALL RESULTS
 ------------------------------------------------------------------------
   Total questions          : 200
-  Passed (answer + style)  : 191  (95.5%)
+  Passed (answer + style)  : 186  (93.0%)
   HTTP 200 responded       : 200
-  Failed                   : 9
+  Failed                   : 14
 
   Per-category:
-    faq-order              3/  4  (75%)
-    faq-policy            20/ 26  (77%)
+    faq-order              2/  4  (50%)
+    faq-policy            16/ 26  (62%)
     faq-store              8/ 10  (80%)
     orders-id             25/ 25  (100%)
     orders-missing        15/ 15  (100%)
@@ -33,7 +33,7 @@
        WH='Yes — the Luma Screen Protector T90 is currently in stock. I'  ->  MATCH
   Q 2: API='The price of the Orion Laptop D44 is $779.47, and it is curr'
        WH='The price of the Orion Laptop D44 is $779.47, and it is curr'  ->  MATCH
-  Q 3: API='When an order is marked as in_delivery, it means the order i'
+  Q 3: API='An order in delivery is on its way to the customer.'
        WH='That means the order is on its way to the customer.'  ->  DIFFER
   Q 4: API='Your order ORD-000571 is currently pending. I've pulled the '
        WH='Your order ORD-000571 is currently pending. I've pulled the '  ->  MATCH
@@ -58,9 +58,7 @@
   Q14: API='Your order ORD-000058 is currently shipped. I've pulled the '
        WH='Your order ORD-000058 is currently shipped. I've pulled the '  ->  MATCH
   Q15: API='In stock means the item is available to purchase.'
-       WH='Here's what I found on that:
-
-Product ID | Product Name | Ca'  ->  DIFFER
+       WH='In stock means the item is available to purchase.'  ->  MATCH
   Q16: API='The price of the Titan Wall Clock S39 is $1,146.98, and it i'
        WH='The price of the Titan Wall Clock S39 is $1,146.98, and it i'  ->  MATCH
   Q17: API='The most affordable tablet available right now is the Titan '
@@ -69,29 +67,29 @@ Product ID | Product Name | Ca'  ->  DIFFER
        WH='Your order ORD-000235 is currently pending. I've pulled the '  ->  MATCH
   Q19: API='No — the Zenith Electric Kettle E35 is currently out of stoc'
        WH='No — the Zenith Electric Kettle E35 is currently out of stoc'  ->  MATCH
-  Q20: API='Here's what I found on that:
-
-Product ID | Product Name | Ca'
-       WH='Here's what I found on that:
-
-Product ID | Product Name | Ca'  ->  MATCH
-  Parity: 18/20 identical answers across API & webhook
+  Q20: API='That means the item is unavailable and not in the catalog fo'
+       WH='That means the item is unavailable and not in the catalog fo'  ->  MATCH
+  Parity: 19/20 identical answers across API & webhook
 
 3. LATENCY
 ------------------------------------------------------------------------
-  Avg: 847 ms | Min: 11 ms | Max: 9730 ms
-  Deterministic fast-path answers (0 tokens): 165/200
-  LLM-generated answers                     : 35/200
+  Avg: 598 ms | Min: 10 ms | Max: 6021 ms
+  Deterministic fast-path answers (0 tokens): 167/200
+  LLM-generated answers                     : 33/200
 
 4. STYLE CHECK (no markdown / no citation brackets / human tone)
 ------------------------------------------------------------------------
   Answers with style violations: 1/200
-    - Q: can you tell me when my order will arrive?
+    - Q: can you tell me where my package is?
       violations: ['\\bI can certainly help you\\b']
-      answer: I can certainly help you check on your order if you provide your order ID, or your name and phone number.
+      answer: I can certainly help you track that down, but I will need your order ID, or your name and phone number to look it up.
 
 5. FAILED QUESTIONS (details)
 ------------------------------------------------------------------------
+  [faq-policy] Q: what does shipped mean for an order?
+      expected: ['shipped']
+      missed  : ['shipped']
+      answer  : That status means the order has been dispatched.
   [faq-order] Q: what does available mean for an order?
       expected: ['available', 'status']
       missed  : ['status']
@@ -99,35 +97,55 @@ Product ID | Product Name | Ca'  ->  MATCH
   [faq-policy] Q: my order is pending, what should I do?
       expected: ['pending', 'status']
       missed  : ['status']
-      answer  : Your order is still being processed and is currently pending. It will be dispatched soon.
+      answer  : Your order is still being processed and is marked as pending. It will be dispatched soon, and you can always check back with your order ID if you need
   [faq-store] Q: how do I know if a product is available?
       expected: ['availability', 'field']
       missed  : ['field']
-      answer  : You can check if a product is available by looking at the availability status listed for that item, which shows as in stock when it is ready for purch
+      answer  : To check availability, you can search for a product by its name, category, brand, or product ID, and the catalog will show whether it is in stock.
+  [faq-order] Q: what does available mean for an order?
+      expected: ['available', 'status']
+      missed  : ['status']
+      answer  : For an order, available means it is ready.
+  [faq-policy] Q: can you tell me when my order will arrive?
+      expected: ['order id', 'provide']
+      missed  : ['provide']
+      answer  : I can help you check your order status, but I will need your order ID, or your name and phone number to look it up.
+  [faq-policy] Q: what does in_delivery mean for an order?
+      expected: ['delivery']
+      missed  : ['delivery']
+      answer  : That means the order is on its way to the customer.
+  [faq-policy] Q: how long do refunds take?
+      expected: ['not', 'refund', 'timeframe']
+      missed  : ['refund', 'timeframe']
+      answer  : That information cannot be determined from the available data.
   [faq-policy] Q: can I cancel an order?
       expected: ['cancel', 'eligibility']
-      missed  : ['eligibility']
-      answer  : You cannot change or cancel your order once it has been placed.
+      missed  : ['cancel', 'eligibility']
+      answer  : Here's what I found on that:
+
+Order ID | Name | Number | Status
+ORD-000462 | Fatima Sheikh | +92-2863266678 | pending
+ORD-000463 | Ali Butt | +92-2081
   [faq-policy] Q: my payment failed, what should I do?
       expected: ['not', 'troubleshooting']
       missed  : ['troubleshooting']
-      answer  : The answer cannot be determined from the available data.
+      answer  : The available data does not contain details about payment failures or what to do when a payment fails.
   [faq-policy] Q: what payment methods are supported?
       expected: ['not', 'payment', 'data']
       missed  : ['payment']
-      answer  : The answer cannot be determined from the available data.
+      answer  : That cannot be determined from the available data.
   [faq-policy] Q: can I get a refund for an unavailable product?
       expected: ['not', 'refund', 'availability']
       missed  : ['availability']
-      answer  : Refund details cannot be determined from the available data.
-  [faq-policy] Q: can I return a product?
-      expected: ['not', 'return', 'policy']
-      missed  : ['policy']
-      answer  : The information regarding returns cannot be determined from the available data.
+      answer  : The available data does not contain information regarding refunds for unavailable products so that cannot be determined from the available data.
+  [faq-policy] Q: how long do refunds take?
+      expected: ['not', 'refund', 'timeframe']
+      missed  : ['refund', 'timeframe']
+      answer  : That cannot be determined from the available data.
   [faq-store] Q: what if the requested product does not exist?
       expected: ['not', 'found', 'catalog']
-      missed  : ['not', 'found', 'catalog']
-      answer  : To find a product, you can search by its name, category, brand, or product ID, and if a product name is misspelled, a semantic match is used to find t
+      missed  : ['not', 'catalog']
+      answer  : To find a product, you can search by its name, category, brand, or product ID. If a product name is misspelled, a semantic match is used and the close
 
 6. SAMPLE PASSING ANSWERS
 ------------------------------------------------------------------------

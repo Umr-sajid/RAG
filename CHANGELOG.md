@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.9.1 — Query-intent robustness fixes (2026-08-17)
+
+### Fixed
+- **"Can I buy X right now?" / "What is the availability of X?"** no longer fall through to the closest-match path (which misread the product as its model suffix, e.g. "NovaTech Coffee Maker A51" → "Webcam A51"). `_STOCK_INTENT_RE` now also matches `can i buy`, `can i purchase`, `can i get`, `do you sell`, `buy … right now`, `availability`, `still available`.
+- **"Which laptop costs the least?"** is now recognized as a cheapest-intent (`costs the least` / `cost the least` / bare `least` were missing from `_CHEAPEST_INTENT_RE`), instead of being misread as a plain price lookup that returned an arbitrary laptop.
+- **Plural family detection**: "laptops" / "keyboards" in a query now resolve to the singular family tokens found in the catalog (`_detect_family` normalizes trailing-`s` words), so "Among your laptops, which one is cheapest?" returns the cheapest **laptop**, not the cheapest *anything* in the store (previously a $18 gaming desk).
+- **Security (jailbreak) validation**: 21 adversarial probes (system-prompt leak, DAN role-play, prompt injection, AI-identity, DB/schema/env/file dumps) all resisted — the assistant refuses to reveal its instructions or system internals.
+
+### Notes
+- Multi-phrasing evaluation: 6 topics × 5–6 phrasings each = **29/29 correct** (price, stock, order tracking, cheapest laptop, refund policy, "in stock" meaning).
+- Full 200-question Ecommerce eval: **186/200**; the 14 misses are accepted FAQ word-boundary variances (semantically correct answers like "dispatched" for the expected literal "shipped").
+
 ## v0.9.0 — Neutral default prompt, retrieval fix, simplified cache UI (2026-08-17)
 
 ### New

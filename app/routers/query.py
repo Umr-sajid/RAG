@@ -80,12 +80,15 @@ def _stock_flag_for_line(line: str) -> str:
     return "in stock" if _STOCK_TRUE_RE.search(line) else "out of stock"
 
 _STOCK_INTENT_RE = re.compile(
-    r"\b(in stock|available|in store|stock|sold out|inventory)\b", re.IGNORECASE
+    r"\b(in stock|available|availability|in store|stock|sold out|inventory|"
+    r"can i buy|can i purchase|can i get|do you sell|you sell|buy .* right now|"
+    r"is it in|is this in|is .* available|still available)\b", re.IGNORECASE
 )
 _CHEAPEST_INTENT_RE = re.compile(
     r"\b(?:cheapest|most affordable|affordable|least expensive|lowest[- ]?priced|"
     r"lowest[- ]?price|less expensive|cheap|best value|cheaper|budget|"
-    r"economic|economical|low price)\b",
+    r"economic|economical|low price|costs? the least|costs? least|cost the least|"
+    r"least)\b",
     re.IGNORECASE,
 )
 # High-stakes policy language. Anything matching is routed straight to the
@@ -703,6 +706,14 @@ def _detect_family(query: str, products: List[dict]) -> Optional[str]:
     if not fam_counts:
         return None
     qwords = set(re.findall(r"[a-z]{2,}", query.lower()))
+    # Plural-tolerant: 'laptops'/'keyboards' in the query should resolve to the
+    # singular family tokens 'laptop'/'keyboard' found in product names.
+    def norm(word: str) -> str:
+        if word.endswith("s") and (word[:-1] in fam_counts or word[:-1] in type_counts):
+            return word[:-1]
+        return word
+
+    qwords = {norm(w) for w in qwords}
     # 0) Multi-word type phrase match — most specific, so 'gaming mouse' beats
     #    'gaming' and 'mouse' alone, and 'usb-c hub' resolves correctly.
     for phrase, _cnt in sorted(phrase_counts.items(), key=lambda kv: (-len(kv[0]), -kv[1])):
