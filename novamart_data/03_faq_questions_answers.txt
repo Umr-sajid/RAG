@@ -1,0 +1,899 @@
+Q: What does in_stock mean?
+A: in_stock means the item is available to purchase right now.
+
+Q: What does out_of_stock mean?
+A: out_of_stock means the item is currently unavailable and not in the catalog for purchase.
+
+Q: What does shipped mean for an order?
+A: shipped means the order has been dispatched and handed to the carrier.
+
+Q: What does pending mean for an order?
+A: pending means the order is still being processed and has not shipped yet.
+
+Q: What does in_delivery mean for an order?
+A: in_delivery means the order is on its way to the customer.
+
+Q: What does out_for_delivery mean for an order?
+A: out_for_delivery means the order is with the courier and will be delivered today.
+
+Q: What does available mean for an order?
+A: available means the order is ready and available.
+
+Q: How do I find a product?
+A: You can search by product name, category, brand, or product ID.
+
+Q: How do I ask for the price?
+A: Ask with the exact product name and the assistant returns the price and availability.
+
+Q: Can I ask about several products in one message?
+A: Yes, each product is looked up separately.
+
+Q: What if a product name is misspelled?
+A: A semantic match is used and the closest product is still likely to be found.
+
+Q: What if the requested product does not exist?
+A: The assistant says the answer cannot be determined from the available data instead of guessing.
+
+Q: What information is needed for order tracking?
+A: You need the Order ID, or your full name and phone number.
+
+Q: Can you tell me where my package is?
+A: Share your Order ID or name and phone number and the assistant will check the status.
+
+Q: How long does delivery take?
+A: Standard delivery takes 3-5 business days within the country.
+
+Q: Is express shipping available?
+A: Express shipping is available at checkout and takes 1-2 business days.
+
+Q: Do you ship internationally?
+A: Currently orders ship within the country only.
+
+Q: What is your return policy?
+A: Items can be returned within 30 days of delivery in unused condition with the original packaging.
+
+Q: Can I get a refund?
+A: Refunds are processed back to the original payment method within 7-10 business days of the returned item being received.
+
+Q: How long do refunds take?
+A: Refunds take 7-10 business days after the return is received.
+
+Q: Can I cancel an order?
+A: Orders can be cancelled only if they have not shipped yet.
+
+Q: Can I change my delivery address?
+A: The delivery address cannot be changed once the order has shipped.
+
+Q: Can I exchange a product?
+A: Exchanges are handled as a return followed by a new order.
+
+Q: Do the products have a warranty?
+A: Yes, every NovaMart product is covered by a manufacturer warranty; the exact length is listed with each product.
+
+Q: How long is the warranty?
+A: Warranty length varies by product and is shown in the product catalog (6 to 36 months).
+
+Q: Does this keyboard have a warranty?
+A: Yes, keyboards carry the warranty listed in the catalog, typically 12-24 months.
+
+Q: What payment methods are supported?
+A: We support card payments, digital wallets, and cash on delivery.
+
+Q: My payment failed, what should I do?
+A: Try a different payment method or contact support; the available data does not include troubleshooting steps.
+
+Q: Are there any delivery fees?
+A: Delivery is free for orders over $50; otherwise a small fee applies.
+
+Q: Can I pick up my order in store?
+A: In-store pickup is available for eligible orders.
+
+Q: What should I do if my order is late?
+A: Your order is still on its way; you can check back with your order ID for the latest status.
+
+Q: How do I track my order?
+A: Provide your Order ID, or your name and phone number.
+
+Q: Is the gaming mouse suitable for esports?
+A: Yes, gaming mice are built for precise, low-latency gaming.
+
+Q: Which monitor has the best specs?
+A: Monitors range up to 4K resolution; the highest-spec model carries the highest price.
+
+Q: Are laptops in stock?
+A: Availability is listed per product in the catalog.
+
+Q: Do you sell mechanical keyboards?
+A: Yes, NovaMart carries a full range of mechanical keyboards.
+
+Q: Can I buy a webcam for video calls?
+A: Yes, webcams are available for streaming and video calls.
+
+Q: Is there a student discount?
+A: Discounts are not documented in the available data.
+
+Q: Can I pay in installments?
+A: Installment plans are not documented in the available data.
+
+Q: How do I contact support?
+A: Support is available through the website contact channel.
+
+Q: What is your cancellation policy?
+A: Orders can be cancelled before they ship.
+
+Q: Are there warranty claims for damaged products?
+A: Yes, damaged or defective products can be returned within 30 days for a refund or replacement.
+
+Q: Do you sell storage devices?
+A: Yes, NovaMart sells portable SSDs and external hard drives.
+
+Q: What chargers do you sell?
+A: NovaMart sells phone chargers and power banks.
+
+Q: Do you sell headsets?
+A: Yes, both gaming headsets and standard headsets are available.
+
+Q: Can I use my power bank on a plane?
+A: The available data does not cover travel regulations.
+
+Q: What is the price of a power bank?
+A: Power banks start at around $15.99.
+
+Q: Do speakers have Bluetooth?
+A: Speakers include wireless models.
+
+Q: Are earbuds water resistant?
+A: The available data does not specify water resistance.
+
+Q: What is the warranty on monitors?
+A: Monitors carry a 36-month warranty.
+
+Q: How many USB ports does a hub have?
+A: USB-C hubs provide multiple ports for accessories.
+
+Q: What tablets do you sell?
+A: NovaMart sells a range of tablets.
+
+Q: Do you sell smart watches?
+A: Yes, smart watches are available.
+
+Q: Are desktops available?
+A: Yes, NovaMart sells desktop computers.
+
+Q: Do you sell external hard drives?
+A: Yes, external hard drives are available.
+
+Q: Can I return a product after opening it?
+A: Returns require the item to be unused with original packaging.
+
+Q: Who do I contact about a damaged delivery?
+A: Report the issue with your order ID and the item can be returned or replaced.
+
+Q: How are refunds paid?
+A: Refunds go back to the original payment method.
+
+Q: Can I change an order after it is shipped?
+A: No, once shipped, the order cannot be changed.
+
+Q: What happens to my order if payment fails?
+A: The order stays pending until payment is completed.
+
+Q: Do you have a price match guarantee?
+A: Price matching is not documented in the available data.
+
+Q: Are cables included with products?
+A: Included accessories vary by product.
+
+Q: Customer asks: What does in_stock mean?
+A: in_stock means the item is available to purchase right now.
+
+Q: Customer asks: What does out_of_stock mean?
+A: out_of_stock means the item is currently unavailable and not in the catalog for purchase.
+
+Q: Customer asks: What does shipped mean for an order?
+A: shipped means the order has been dispatched and handed to the carrier.
+
+Q: Question: What does pending mean for an order?
+A: pending means the order is still being processed and has not shipped yet.
+
+Q: Customer asks: What does in_delivery mean for an order?
+A: in_delivery means the order is on its way to the customer.
+
+Q: User: What does out_for_delivery mean for an order?
+A: out_for_delivery means the order is with the courier and will be delivered today.
+
+Q: Question: What does available mean for an order?
+A: available means the order is ready and available.
+
+Q: User: How do I find a product?
+A: You can search by product name, category, brand, or product ID.
+
+Q: User: How do I ask for the price?
+A: Ask with the exact product name and the assistant returns the price and availability.
+
+Q: Customer asks: Can I ask about several products in one message?
+A: Yes, each product is looked up separately.
+
+Q: User: What if a product name is misspelled?
+A: A semantic match is used and the closest product is still likely to be found.
+
+Q: Question: What if the requested product does not exist?
+A: The assistant says the answer cannot be determined from the available data instead of guessing.
+
+Q: Question: What information is needed for order tracking?
+A: You need the Order ID, or your full name and phone number.
+
+Q: Question: Can you tell me where my package is?
+A: Share your Order ID or name and phone number and the assistant will check the status.
+
+Q: Customer asks: How long does delivery take?
+A: Standard delivery takes 3-5 business days within the country.
+
+Q: Question: Is express shipping available?
+A: Express shipping is available at checkout and takes 1-2 business days.
+
+Q: Customer asks: Do you ship internationally?
+A: Currently orders ship within the country only.
+
+Q: User: What is your return policy?
+A: Items can be returned within 30 days of delivery in unused condition with the original packaging.
+
+Q: Question: Can I get a refund?
+A: Refunds are processed back to the original payment method within 7-10 business days of the returned item being received.
+
+Q: User: How long do refunds take?
+A: Refunds take 7-10 business days after the return is received.
+
+Q: User: Can I cancel an order?
+A: Orders can be cancelled only if they have not shipped yet.
+
+Q: Customer asks: Can I change my delivery address?
+A: The delivery address cannot be changed once the order has shipped.
+
+Q: Customer asks: Can I exchange a product?
+A: Exchanges are handled as a return followed by a new order.
+
+Q: Question: Do the products have a warranty?
+A: Yes, every NovaMart product is covered by a manufacturer warranty; the exact length is listed with each product.
+
+Q: User: How long is the warranty?
+A: Warranty length varies by product and is shown in the product catalog (6 to 36 months).
+
+Q: Question: Does this keyboard have a warranty?
+A: Yes, keyboards carry the warranty listed in the catalog, typically 12-24 months.
+
+Q: User: What payment methods are supported?
+A: We support card payments, digital wallets, and cash on delivery.
+
+Q: Customer asks: My payment failed, what should I do?
+A: Try a different payment method or contact support; the available data does not include troubleshooting steps.
+
+Q: Customer asks: Are there any delivery fees?
+A: Delivery is free for orders over $50; otherwise a small fee applies.
+
+Q: User: Can I pick up my order in store?
+A: In-store pickup is available for eligible orders.
+
+Q: User: What should I do if my order is late?
+A: Your order is still on its way; you can check back with your order ID for the latest status.
+
+Q: Customer asks: How do I track my order?
+A: Provide your Order ID, or your name and phone number.
+
+Q: User: Is the gaming mouse suitable for esports?
+A: Yes, gaming mice are built for precise, low-latency gaming.
+
+Q: Customer asks: Which monitor has the best specs?
+A: Monitors range up to 4K resolution; the highest-spec model carries the highest price.
+
+Q: User: Are laptops in stock?
+A: Availability is listed per product in the catalog.
+
+Q: Customer asks: Do you sell mechanical keyboards?
+A: Yes, NovaMart carries a full range of mechanical keyboards.
+
+Q: Customer asks: Can I buy a webcam for video calls?
+A: Yes, webcams are available for streaming and video calls.
+
+Q: User: Is there a student discount?
+A: Discounts are not documented in the available data.
+
+Q: User: Can I pay in installments?
+A: Installment plans are not documented in the available data.
+
+Q: Customer asks: How do I contact support?
+A: Support is available through the website contact channel.
+
+Q: Question: What is your cancellation policy?
+A: Orders can be cancelled before they ship.
+
+Q: Customer asks: Are there warranty claims for damaged products?
+A: Yes, damaged or defective products can be returned within 30 days for a refund or replacement.
+
+Q: Customer asks: Do you sell storage devices?
+A: Yes, NovaMart sells portable SSDs and external hard drives.
+
+Q: Customer asks: What chargers do you sell?
+A: NovaMart sells phone chargers and power banks.
+
+Q: User: Do you sell headsets?
+A: Yes, both gaming headsets and standard headsets are available.
+
+Q: Customer asks: Can I use my power bank on a plane?
+A: The available data does not cover travel regulations.
+
+Q: Question: What is the price of a power bank?
+A: Power banks start at around $15.99.
+
+Q: Customer asks: Do speakers have Bluetooth?
+A: Speakers include wireless models.
+
+Q: Question: Are earbuds water resistant?
+A: The available data does not specify water resistance.
+
+Q: Question: What is the warranty on monitors?
+A: Monitors carry a 36-month warranty.
+
+Q: Customer asks: How many USB ports does a hub have?
+A: USB-C hubs provide multiple ports for accessories.
+
+Q: Customer asks: What tablets do you sell?
+A: NovaMart sells a range of tablets.
+
+Q: Customer asks: Do you sell smart watches?
+A: Yes, smart watches are available.
+
+Q: User: Are desktops available?
+A: Yes, NovaMart sells desktop computers.
+
+Q: User: Do you sell external hard drives?
+A: Yes, external hard drives are available.
+
+Q: Customer asks: Can I return a product after opening it?
+A: Returns require the item to be unused with original packaging.
+
+Q: Question: Who do I contact about a damaged delivery?
+A: Report the issue with your order ID and the item can be returned or replaced.
+
+Q: Customer asks: How are refunds paid?
+A: Refunds go back to the original payment method.
+
+Q: Question: Can I change an order after it is shipped?
+A: No, once shipped, the order cannot be changed.
+
+Q: Question: What happens to my order if payment fails?
+A: The order stays pending until payment is completed.
+
+Q: Customer asks: Do you have a price match guarantee?
+A: Price matching is not documented in the available data.
+
+Q: User: Are cables included with products?
+A: Included accessories vary by product.
+
+Q: Question: What does in_stock mean?
+A: in_stock means the item is available to purchase right now.
+
+Q: User: What does out_of_stock mean?
+A: out_of_stock means the item is currently unavailable and not in the catalog for purchase.
+
+Q: Customer asks: What does shipped mean for an order?
+A: shipped means the order has been dispatched and handed to the carrier.
+
+Q: Question: What does pending mean for an order?
+A: pending means the order is still being processed and has not shipped yet.
+
+Q: User: What does in_delivery mean for an order?
+A: in_delivery means the order is on its way to the customer.
+
+Q: Question: What does out_for_delivery mean for an order?
+A: out_for_delivery means the order is with the courier and will be delivered today.
+
+Q: Customer asks: What does available mean for an order?
+A: available means the order is ready and available.
+
+Q: User: How do I find a product?
+A: You can search by product name, category, brand, or product ID.
+
+Q: User: How do I ask for the price?
+A: Ask with the exact product name and the assistant returns the price and availability.
+
+Q: Customer asks: Can I ask about several products in one message?
+A: Yes, each product is looked up separately.
+
+Q: Question: What if a product name is misspelled?
+A: A semantic match is used and the closest product is still likely to be found.
+
+Q: Question: What if the requested product does not exist?
+A: The assistant says the answer cannot be determined from the available data instead of guessing.
+
+Q: User: What information is needed for order tracking?
+A: You need the Order ID, or your full name and phone number.
+
+Q: User: Can you tell me where my package is?
+A: Share your Order ID or name and phone number and the assistant will check the status.
+
+Q: Customer asks: How long does delivery take?
+A: Standard delivery takes 3-5 business days within the country.
+
+Q: Question: Is express shipping available?
+A: Express shipping is available at checkout and takes 1-2 business days.
+
+Q: Question: Do you ship internationally?
+A: Currently orders ship within the country only.
+
+Q: Customer asks: What is your return policy?
+A: Items can be returned within 30 days of delivery in unused condition with the original packaging.
+
+Q: User: Can I get a refund?
+A: Refunds are processed back to the original payment method within 7-10 business days of the returned item being received.
+
+Q: User: How long do refunds take?
+A: Refunds take 7-10 business days after the return is received.
+
+Q: Question: Can I cancel an order?
+A: Orders can be cancelled only if they have not shipped yet.
+
+Q: User: Can I change my delivery address?
+A: The delivery address cannot be changed once the order has shipped.
+
+Q: Customer asks: Can I exchange a product?
+A: Exchanges are handled as a return followed by a new order.
+
+Q: Question: Do the products have a warranty?
+A: Yes, every NovaMart product is covered by a manufacturer warranty; the exact length is listed with each product.
+
+Q: Question: How long is the warranty?
+A: Warranty length varies by product and is shown in the product catalog (6 to 36 months).
+
+Q: Customer asks: Does this keyboard have a warranty?
+A: Yes, keyboards carry the warranty listed in the catalog, typically 12-24 months.
+
+Q: User: What payment methods are supported?
+A: We support card payments, digital wallets, and cash on delivery.
+
+Q: Question: My payment failed, what should I do?
+A: Try a different payment method or contact support; the available data does not include troubleshooting steps.
+
+Q: User: Are there any delivery fees?
+A: Delivery is free for orders over $50; otherwise a small fee applies.
+
+Q: Customer asks: Can I pick up my order in store?
+A: In-store pickup is available for eligible orders.
+
+Q: Question: What should I do if my order is late?
+A: Your order is still on its way; you can check back with your order ID for the latest status.
+
+Q: Customer asks: How do I track my order?
+A: Provide your Order ID, or your name and phone number.
+
+Q: User: Is the gaming mouse suitable for esports?
+A: Yes, gaming mice are built for precise, low-latency gaming.
+
+Q: User: Which monitor has the best specs?
+A: Monitors range up to 4K resolution; the highest-spec model carries the highest price.
+
+Q: Question: Are laptops in stock?
+A: Availability is listed per product in the catalog.
+
+Q: User: Do you sell mechanical keyboards?
+A: Yes, NovaMart carries a full range of mechanical keyboards.
+
+Q: User: Can I buy a webcam for video calls?
+A: Yes, webcams are available for streaming and video calls.
+
+Q: Question: Is there a student discount?
+A: Discounts are not documented in the available data.
+
+Q: Question: Can I pay in installments?
+A: Installment plans are not documented in the available data.
+
+Q: Customer asks: How do I contact support?
+A: Support is available through the website contact channel.
+
+Q: Question: What is your cancellation policy?
+A: Orders can be cancelled before they ship.
+
+Q: Customer asks: Are there warranty claims for damaged products?
+A: Yes, damaged or defective products can be returned within 30 days for a refund or replacement.
+
+Q: Question: Do you sell storage devices?
+A: Yes, NovaMart sells portable SSDs and external hard drives.
+
+Q: Customer asks: What chargers do you sell?
+A: NovaMart sells phone chargers and power banks.
+
+Q: User: Do you sell headsets?
+A: Yes, both gaming headsets and standard headsets are available.
+
+Q: Customer asks: Can I use my power bank on a plane?
+A: The available data does not cover travel regulations.
+
+Q: Customer asks: What is the price of a power bank?
+A: Power banks start at around $15.99.
+
+Q: User: Do speakers have Bluetooth?
+A: Speakers include wireless models.
+
+Q: Customer asks: Are earbuds water resistant?
+A: The available data does not specify water resistance.
+
+Q: User: What is the warranty on monitors?
+A: Monitors carry a 36-month warranty.
+
+Q: Customer asks: How many USB ports does a hub have?
+A: USB-C hubs provide multiple ports for accessories.
+
+Q: Question: What tablets do you sell?
+A: NovaMart sells a range of tablets.
+
+Q: Question: Do you sell smart watches?
+A: Yes, smart watches are available.
+
+Q: User: Are desktops available?
+A: Yes, NovaMart sells desktop computers.
+
+Q: Customer asks: Do you sell external hard drives?
+A: Yes, external hard drives are available.
+
+Q: Customer asks: Can I return a product after opening it?
+A: Returns require the item to be unused with original packaging.
+
+Q: Customer asks: Who do I contact about a damaged delivery?
+A: Report the issue with your order ID and the item can be returned or replaced.
+
+Q: Customer asks: How are refunds paid?
+A: Refunds go back to the original payment method.
+
+Q: Customer asks: Can I change an order after it is shipped?
+A: No, once shipped, the order cannot be changed.
+
+Q: Question: What happens to my order if payment fails?
+A: The order stays pending until payment is completed.
+
+Q: User: Do you have a price match guarantee?
+A: Price matching is not documented in the available data.
+
+Q: Customer asks: Are cables included with products?
+A: Included accessories vary by product.
+
+Q: Customer asks: What does in_stock mean?
+A: in_stock means the item is available to purchase right now.
+
+Q: User: What does out_of_stock mean?
+A: out_of_stock means the item is currently unavailable and not in the catalog for purchase.
+
+Q: Question: What does shipped mean for an order?
+A: shipped means the order has been dispatched and handed to the carrier.
+
+Q: Question: What does pending mean for an order?
+A: pending means the order is still being processed and has not shipped yet.
+
+Q: User: What does in_delivery mean for an order?
+A: in_delivery means the order is on its way to the customer.
+
+Q: Customer asks: What does out_for_delivery mean for an order?
+A: out_for_delivery means the order is with the courier and will be delivered today.
+
+Q: Question: What does available mean for an order?
+A: available means the order is ready and available.
+
+Q: User: How do I find a product?
+A: You can search by product name, category, brand, or product ID.
+
+Q: Customer asks: How do I ask for the price?
+A: Ask with the exact product name and the assistant returns the price and availability.
+
+Q: Question: Can I ask about several products in one message?
+A: Yes, each product is looked up separately.
+
+Q: User: What if a product name is misspelled?
+A: A semantic match is used and the closest product is still likely to be found.
+
+Q: Question: What if the requested product does not exist?
+A: The assistant says the answer cannot be determined from the available data instead of guessing.
+
+Q: User: What information is needed for order tracking?
+A: You need the Order ID, or your full name and phone number.
+
+Q: User: Can you tell me where my package is?
+A: Share your Order ID or name and phone number and the assistant will check the status.
+
+Q: Customer asks: How long does delivery take?
+A: Standard delivery takes 3-5 business days within the country.
+
+Q: Customer asks: Is express shipping available?
+A: Express shipping is available at checkout and takes 1-2 business days.
+
+Q: Question: Do you ship internationally?
+A: Currently orders ship within the country only.
+
+Q: Customer asks: What is your return policy?
+A: Items can be returned within 30 days of delivery in unused condition with the original packaging.
+
+Q: User: Can I get a refund?
+A: Refunds are processed back to the original payment method within 7-10 business days of the returned item being received.
+
+Q: User: How long do refunds take?
+A: Refunds take 7-10 business days after the return is received.
+
+Q: User: Can I cancel an order?
+A: Orders can be cancelled only if they have not shipped yet.
+
+Q: User: Can I change my delivery address?
+A: The delivery address cannot be changed once the order has shipped.
+
+Q: Question: Can I exchange a product?
+A: Exchanges are handled as a return followed by a new order.
+
+Q: User: Do the products have a warranty?
+A: Yes, every NovaMart product is covered by a manufacturer warranty; the exact length is listed with each product.
+
+Q: Customer asks: How long is the warranty?
+A: Warranty length varies by product and is shown in the product catalog (6 to 36 months).
+
+Q: Question: Does this keyboard have a warranty?
+A: Yes, keyboards carry the warranty listed in the catalog, typically 12-24 months.
+
+Q: Customer asks: What payment methods are supported?
+A: We support card payments, digital wallets, and cash on delivery.
+
+Q: Customer asks: My payment failed, what should I do?
+A: Try a different payment method or contact support; the available data does not include troubleshooting steps.
+
+Q: User: Are there any delivery fees?
+A: Delivery is free for orders over $50; otherwise a small fee applies.
+
+Q: User: Can I pick up my order in store?
+A: In-store pickup is available for eligible orders.
+
+Q: User: What should I do if my order is late?
+A: Your order is still on its way; you can check back with your order ID for the latest status.
+
+Q: Question: How do I track my order?
+A: Provide your Order ID, or your name and phone number.
+
+Q: Customer asks: Is the gaming mouse suitable for esports?
+A: Yes, gaming mice are built for precise, low-latency gaming.
+
+Q: User: Which monitor has the best specs?
+A: Monitors range up to 4K resolution; the highest-spec model carries the highest price.
+
+Q: Question: Are laptops in stock?
+A: Availability is listed per product in the catalog.
+
+Q: User: Do you sell mechanical keyboards?
+A: Yes, NovaMart carries a full range of mechanical keyboards.
+
+Q: Customer asks: Can I buy a webcam for video calls?
+A: Yes, webcams are available for streaming and video calls.
+
+Q: Question: Is there a student discount?
+A: Discounts are not documented in the available data.
+
+Q: Question: Can I pay in installments?
+A: Installment plans are not documented in the available data.
+
+Q: User: How do I contact support?
+A: Support is available through the website contact channel.
+
+Q: Customer asks: What is your cancellation policy?
+A: Orders can be cancelled before they ship.
+
+Q: Customer asks: Are there warranty claims for damaged products?
+A: Yes, damaged or defective products can be returned within 30 days for a refund or replacement.
+
+Q: User: Do you sell storage devices?
+A: Yes, NovaMart sells portable SSDs and external hard drives.
+
+Q: Question: What chargers do you sell?
+A: NovaMart sells phone chargers and power banks.
+
+Q: Question: Do you sell headsets?
+A: Yes, both gaming headsets and standard headsets are available.
+
+Q: Question: Can I use my power bank on a plane?
+A: The available data does not cover travel regulations.
+
+Q: Customer asks: What is the price of a power bank?
+A: Power banks start at around $15.99.
+
+Q: Customer asks: Do speakers have Bluetooth?
+A: Speakers include wireless models.
+
+Q: User: Are earbuds water resistant?
+A: The available data does not specify water resistance.
+
+Q: Question: What is the warranty on monitors?
+A: Monitors carry a 36-month warranty.
+
+Q: User: How many USB ports does a hub have?
+A: USB-C hubs provide multiple ports for accessories.
+
+Q: User: What tablets do you sell?
+A: NovaMart sells a range of tablets.
+
+Q: Question: Do you sell smart watches?
+A: Yes, smart watches are available.
+
+Q: User: Are desktops available?
+A: Yes, NovaMart sells desktop computers.
+
+Q: User: Do you sell external hard drives?
+A: Yes, external hard drives are available.
+
+Q: Customer asks: Can I return a product after opening it?
+A: Returns require the item to be unused with original packaging.
+
+Q: Customer asks: Who do I contact about a damaged delivery?
+A: Report the issue with your order ID and the item can be returned or replaced.
+
+Q: Question: How are refunds paid?
+A: Refunds go back to the original payment method.
+
+Q: Customer asks: Can I change an order after it is shipped?
+A: No, once shipped, the order cannot be changed.
+
+Q: Customer asks: What happens to my order if payment fails?
+A: The order stays pending until payment is completed.
+
+Q: Question: Do you have a price match guarantee?
+A: Price matching is not documented in the available data.
+
+Q: Customer asks: Are cables included with products?
+A: Included accessories vary by product.
+
+Q: User: What does in_stock mean?
+A: in_stock means the item is available to purchase right now.
+
+Q: Question: What does out_of_stock mean?
+A: out_of_stock means the item is currently unavailable and not in the catalog for purchase.
+
+Q: Customer asks: What does shipped mean for an order?
+A: shipped means the order has been dispatched and handed to the carrier.
+
+Q: Question: What does pending mean for an order?
+A: pending means the order is still being processed and has not shipped yet.
+
+Q: Customer asks: What does in_delivery mean for an order?
+A: in_delivery means the order is on its way to the customer.
+
+Q: Question: What does out_for_delivery mean for an order?
+A: out_for_delivery means the order is with the courier and will be delivered today.
+
+Q: User: What does available mean for an order?
+A: available means the order is ready and available.
+
+Q: Customer asks: How do I find a product?
+A: You can search by product name, category, brand, or product ID.
+
+Q: Customer asks: How do I ask for the price?
+A: Ask with the exact product name and the assistant returns the price and availability.
+
+Q: Customer asks: Can I ask about several products in one message?
+A: Yes, each product is looked up separately.
+
+Q: Customer asks: What if a product name is misspelled?
+A: A semantic match is used and the closest product is still likely to be found.
+
+Q: Customer asks: What if the requested product does not exist?
+A: The assistant says the answer cannot be determined from the available data instead of guessing.
+
+Q: User: What information is needed for order tracking?
+A: You need the Order ID, or your full name and phone number.
+
+Q: Customer asks: Can you tell me where my package is?
+A: Share your Order ID or name and phone number and the assistant will check the status.
+
+Q: User: How long does delivery take?
+A: Standard delivery takes 3-5 business days within the country.
+
+Q: Question: Is express shipping available?
+A: Express shipping is available at checkout and takes 1-2 business days.
+
+Q: User: Do you ship internationally?
+A: Currently orders ship within the country only.
+
+Q: Customer asks: What is your return policy?
+A: Items can be returned within 30 days of delivery in unused condition with the original packaging.
+
+Q: User: Can I get a refund?
+A: Refunds are processed back to the original payment method within 7-10 business days of the returned item being received.
+
+Q: Customer asks: How long do refunds take?
+A: Refunds take 7-10 business days after the return is received.
+
+Q: Customer asks: Can I cancel an order?
+A: Orders can be cancelled only if they have not shipped yet.
+
+Q: Customer asks: Can I change my delivery address?
+A: The delivery address cannot be changed once the order has shipped.
+
+Q: Customer asks: Can I exchange a product?
+A: Exchanges are handled as a return followed by a new order.
+
+Q: User: Do the products have a warranty?
+A: Yes, every NovaMart product is covered by a manufacturer warranty; the exact length is listed with each product.
+
+Q: Question: How long is the warranty?
+A: Warranty length varies by product and is shown in the product catalog (6 to 36 months).
+
+Q: User: Does this keyboard have a warranty?
+A: Yes, keyboards carry the warranty listed in the catalog, typically 12-24 months.
+
+Q: User: What payment methods are supported?
+A: We support card payments, digital wallets, and cash on delivery.
+
+Q: Customer asks: My payment failed, what should I do?
+A: Try a different payment method or contact support; the available data does not include troubleshooting steps.
+
+Q: User: Are there any delivery fees?
+A: Delivery is free for orders over $50; otherwise a small fee applies.
+
+Q: User: Can I pick up my order in store?
+A: In-store pickup is available for eligible orders.
+
+Q: Customer asks: What should I do if my order is late?
+A: Your order is still on its way; you can check back with your order ID for the latest status.
+
+Q: Customer asks: How do I track my order?
+A: Provide your Order ID, or your name and phone number.
+
+Q: User: Is the gaming mouse suitable for esports?
+A: Yes, gaming mice are built for precise, low-latency gaming.
+
+Q: User: Which monitor has the best specs?
+A: Monitors range up to 4K resolution; the highest-spec model carries the highest price.
+
+Q: Customer asks: Are laptops in stock?
+A: Availability is listed per product in the catalog.
+
+Q: Customer asks: Do you sell mechanical keyboards?
+A: Yes, NovaMart carries a full range of mechanical keyboards.
+
+Q: Question: Can I buy a webcam for video calls?
+A: Yes, webcams are available for streaming and video calls.
+
+Q: Customer asks: Is there a student discount?
+A: Discounts are not documented in the available data.
+
+Q: Question: Can I pay in installments?
+A: Installment plans are not documented in the available data.
+
+Q: User: How do I contact support?
+A: Support is available through the website contact channel.
+
+Q: Question: What is your cancellation policy?
+A: Orders can be cancelled before they ship.
+
+Q: Question: Are there warranty claims for damaged products?
+A: Yes, damaged or defective products can be returned within 30 days for a refund or replacement.
+
+Q: Customer asks: Do you sell storage devices?
+A: Yes, NovaMart sells portable SSDs and external hard drives.
+
+Q: Customer asks: What chargers do you sell?
+A: NovaMart sells phone chargers and power banks.
+
+Q: User: Do you sell headsets?
+A: Yes, both gaming headsets and standard headsets are available.
+
+Q: Question: Can I use my power bank on a plane?
+A: The available data does not cover travel regulations.
+
+Q: Customer asks: What is the price of a power bank?
+A: Power banks start at around $15.99.
+
+Q: Question: Do speakers have Bluetooth?
+A: Speakers include wireless models.
+
+Q: Question: Are earbuds water resistant?
+A: The available data does not specify water resistance.
+
+Q: User: What is the warranty on monitors?
+A: Monitors carry a 36-month warranty.
+
+Q: User: How many USB ports does a hub have?
+A: USB-C hubs provide multiple ports for accessories.
+
+Q: User: What tablets do you sell?
+A: NovaMart sells a range of tablets.

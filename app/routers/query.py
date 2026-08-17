@@ -745,7 +745,14 @@ def _name_in_family(name: str, fam: str) -> bool:
     if n.startswith(fam):
         return True
     if " " in fam:
-        return re.search(rf"(?<![a-z]){re.escape(fam)}(?![a-z])", n) is not None
+        # A multi-word phrase family ('gaming mouse', 'usb-c hub') must match a
+        # product whose name ends with that phrase (plus only model tokens), so
+        # 'NovaGear Gaming Mouse Pad P02' is a pad, never a 'gaming mouse'.
+        for m in re.finditer(rf"(?<![a-z]){re.escape(fam)}(?![a-z])", n):
+            tail = n[m.end():].strip()
+            if not tail or all(re.fullmatch(r"[a-z]?\d{1,4}", t) for t in tail.split()):
+                return True
+        return False
     # Single type-word family: fam must be the last non-model word in the name.
     words = [w for w in n.split() if not re.fullmatch(r"[a-z]?\d{1,4}", w)]
     return bool(words) and words[-1] == fam
@@ -910,7 +917,8 @@ async def _try_order_lookup(
         "pending", "mean", "means", "meaning", "what does", "what should",
         "should i", "arrive", "arrival", "delay", "delayed", "late",
         "package", "cancel", "cancellation", "refund", "return", "change my",
-        "address", "policy", "when will", "how long", "fee", "tax", "payment",
+        "pickup", "pick up", "in store", "store", "policy", "warranty",
+        "address", "when will", "how long", "fee", "tax", "payment",
         "refunded", "delivered",
     )
     if any(w in query.lower() for w in _MEANING_OR_POLICY_WORDS):

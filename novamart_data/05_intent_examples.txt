@@ -1,0 +1,76 @@
+### product search
+- show me gaming mice
+- what gaming keyboards do you sell?
+- do you have any webcams?
+- what headsets are available?
+- list the monitors in your store
+
+### price
+- how much is the NovaGear Gaming Mouse M01?
+- what does the NovaGear Mechanical Keyboard K01 cost?
+- NovaGear Webcam W01 price?
+- give me the price of the NovaGear Power Bank B01
+
+### availability
+- is the NovaGear Gaming Mouse M01 in stock?
+- is the NovaGear Monitor N01 available?
+- do you have the NovaGear Portable SSD S01?
+- can I buy the NovaGear Speaker A01 right now?
+- what is the availability of the NovaGear Tablet T01?
+
+### price + stock
+- is the NovaGear Gaming Mouse M01 in stock and how much is it?
+- how much is the NovaGear Mechanical Keyboard K01 and is it available?
+
+### cheapest
+- what is the cheapest gaming mouse available?
+- which laptop costs the least?
+- among your monitors, which one is cheapest?
+- show me the most affordable headset
+- find the lowest-priced mechanical keyboard in your store
+
+### budget
+- find me a gaming mouse under $50
+- show me a keyboard within a $100 budget
+- what is the best headset I can get for under $80?
+- recommend a monitor up to $300
+
+### compare
+- which is cheaper, the NovaGear Gaming Mouse M01 or the NovaGear Gaming Mouse M02?
+- compare the NovaGear Monitor N01 and the NovaGear Monitor N02
+- which is better value, the NovaGear Laptop L01 or the NovaGear Laptop L02?
+
+### order tracking
+- where is my order ORD-000452?
+- track my order ORD-000001
+- what is the status of order number ORD-000777?
+- Hi, my name is Ahmed Hussain, can you track my order?
+- check my order +92-3051234567
+- I want to track my order
+
+### delivery
+- my package is shipped, when should I receive it?
+- how long does delivery take?
+- is express shipping available?
+
+### returns / refunds
+- I received a damaged mouse. Can I get a refund?
+- what is your return policy?
+- can I cancel my order?
+- how long do refunds take?
+- can I change my delivery address?
+
+### warranty
+- does this keyboard have a warranty?
+- how long is the warranty on monitors?
+- do products come with a warranty?
+
+### meaning / glossary
+- what does in_stock mean?
+- what does shipped mean?
+- what does out_of_stock mean?
+
+### how the assistant works
+- how do I find a product?
+- what information is needed for order tracking?
+- how do I ask for the price?

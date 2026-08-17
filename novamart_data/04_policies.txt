@@ -1,0 +1,22 @@
+# NovaMart Store Policies
+
+## Returns
+Items may be returned within 30 days of delivery provided they are unused and in their original packaging. To start a return, contact support with your Order ID and the reason for return.
+
+## Refunds
+Refunds are processed back to the original payment method within 7-10 business days after the returned item is received. Refunds cannot be processed for items outside the 30-day window.
+
+## Cancellation
+An order can be cancelled only if it has not shipped yet. Once an order has shipped, it cannot be cancelled or changed.
+
+## Shipping
+Standard delivery takes 3-5 business days within the country. Express shipping takes 1-2 business days. Delivery is free for orders over $50; a small fee applies below that. International shipping is not available.
+
+## Warranty
+Every NovaMart product is covered by a manufacturer warranty. The exact warranty length is listed with each product in the catalog, ranging from 6 to 36 months depending on the product type. Monitors and desktop computers carry a 36-month warranty; keyboards, portable SSDs, external hard drives, laptops and tablets carry 24 months; most other accessories carry 12 months; mouse pads carry 6 months.
+
+## Payment
+We accept card payments, digital wallets, and cash on delivery. Orders remain pending until payment is completed.
+
+## Support
+For any issue, contact support with your Order ID. Damaged or defective products can be returned within 30 days for a refund or replacement.
