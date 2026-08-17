@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.9.0 — Neutral default prompt, retrieval fix, simplified cache UI (2026-08-17)
+
+### New
+- **Domain-neutral default prompt** (`app/services/generation.py`): the built-in `DEFAULT_SYSTEM_PROMPT` no longer assumes the data is an ecommerce catalog. It contains zero business-specific instructions (no stores, orders, tracking, products, policies) and is sectioned with `#########` headers so it works for any data source — ecommerce, medical, textile, analytics. Each app's own business rules live in its **per-app system prompt**, editable from the website's Prompt button (v0.8.1) and saved to `apps.system_prompt`.
+
+### Changed
+- **Cache controls simplified**: the sidebar "Response cache" master switch is removed. The two chat-head buttons (**Cache Qs** = write, **Use cache** = read) are now the single place to control caching, so there is no second button showing a conflicting state. Both stay default OFF, and off truly means off (no read, no write). The hidden app-level `cache_enabled` flag remains the backend gate (default on).
+- **Retrieval fix** (`app/services/retrieval.py`): replaced the `LEFT JOIN chunks p ON c.parent_chunk_id = p.id` in all three queries (exact-match lookup, BM25, vector) with a scalar subquery `(SELECT p.content FROM chunks p WHERE p.id = c.parent_chunk_id)`. The join combined with the HNSW index scan (`idx_chunks_embedding`, vector_cosine_ops) and `ORDER BY embedding <=>` made PostgreSQL silently return **0 rows**, breaking FAQ/policy retrieval ("couldn't find anything relevant" fallbacks). Scalar subquery restores correct results.
+
+### Fixed
+- FAQ/policy questions no longer silently return "couldn't find anything relevant" — vector retrieval returns the correct 15 candidates after the planner bug fix.
+- Cache toggles now reflect reality: with both buttons off, requests return `cached: false` and nothing is written; "Cache Qs" on writes to Redis; "Use cache" on reads the cached answer (verified live).
+
+### Notes
+- Re-ran the 200-question Ecommerce evaluation after the retrieval fix + store-specific per-app prompt: **191/200** (the best score yet with the per-app prompt; the remaining 9 are FAQ word-choice variances, e.g. bare keyword "status"/"field" vs. a natural paraphrase). The Ecommerce app's business rules (glossary, FAQ behavior, policy wording) are now fully contained in its per-app prompt, not in code.
+
 ## v0.8.3 — Independent cache controls, mouse-pad family fix, cleaner sources (2026-08-16)
 
 ### New

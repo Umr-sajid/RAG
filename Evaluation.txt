@@ -1,24 +1,24 @@
 ========================================================================
   ECOMMERCE APP — RAG EVALUATION REPORT (200-QUESTION SUITE)
 ========================================================================
-  Generated: 2026-08-15 19:08:10
+  Generated: 2026-08-16 19:12:16
   Base URL:  http://localhost:8000
   App ID:    9d2cd782-4464-4c07-a87f-911ad5c89146
   Endpoints: API /query/9d2cd782-4464-4c07-a87f-911ad5c89146  +  Webhook /webhooks/9d2cd782-4464-4c07-a87f-911ad5c89146/<token>
-  Data:      1000 products | 700 orders | 32 FAQ intents
+  Data:      1000 products | 700 orders | 0 FAQ intents
 ========================================================================
 
 1. OVERALL RESULTS
 ------------------------------------------------------------------------
   Total questions          : 200
-  Passed (answer + style)  : 198  (99.0%)
+  Passed (answer + style)  : 191  (95.5%)
   HTTP 200 responded       : 200
-  Failed                   : 2
+  Failed                   : 9
 
   Per-category:
-    faq-order              4/  4  (100%)
-    faq-policy            24/ 26  (92%)
-    faq-store             10/ 10  (100%)
+    faq-order              3/  4  (75%)
+    faq-policy            20/ 26  (77%)
+    faq-store              8/ 10  (80%)
     orders-id             25/ 25  (100%)
     orders-missing        15/ 15  (100%)
     orders-name           20/ 20  (100%)
@@ -33,8 +33,8 @@
        WH='Yes — the Luma Screen Protector T90 is currently in stock. I'  ->  MATCH
   Q 2: API='The price of the Orion Laptop D44 is $779.47, and it is curr'
        WH='The price of the Orion Laptop D44 is $779.47, and it is curr'  ->  MATCH
-  Q 3: API='When an order is marked as in delivery, it means the order i'
-       WH='That means the order is currently marked as being in the del'  ->  DIFFER
+  Q 3: API='When an order is marked as in_delivery, it means the order i'
+       WH='That means the order is on its way to the customer.'  ->  DIFFER
   Q 4: API='Your order ORD-000571 is currently pending. I've pulled the '
        WH='Your order ORD-000571 is currently pending. I've pulled the '  ->  MATCH
   Q 5: API='Your order ORD-000581 is currently pending. I've pulled the '
@@ -57,8 +57,10 @@
        WH='I can help you track your order. Could you share your Order '  ->  MATCH
   Q14: API='Your order ORD-000058 is currently shipped. I've pulled the '
        WH='Your order ORD-000058 is currently shipped. I've pulled the '  ->  MATCH
-  Q15: API='That means the product is currently listed as available for '
-       WH='That means the product is currently listed as available for '  ->  MATCH
+  Q15: API='In stock means the item is available to purchase.'
+       WH='Here's what I found on that:
+
+Product ID | Product Name | Ca'  ->  DIFFER
   Q16: API='The price of the Titan Wall Clock S39 is $1,146.98, and it i'
        WH='The price of the Titan Wall Clock S39 is $1,146.98, and it i'  ->  MATCH
   Q17: API='The most affordable tablet available right now is the Titan '
@@ -67,33 +69,65 @@
        WH='Your order ORD-000235 is currently pending. I've pulled the '  ->  MATCH
   Q19: API='No — the Zenith Electric Kettle E35 is currently out of stoc'
        WH='No — the Zenith Electric Kettle E35 is currently out of stoc'  ->  MATCH
-  Q20: API='That simply means the product is currently unavailable accor'
-       WH='That simply means the product is currently unavailable accor'  ->  MATCH
-  Parity: 19/20 identical answers across API & webhook
+  Q20: API='Here's what I found on that:
+
+Product ID | Product Name | Ca'
+       WH='Here's what I found on that:
+
+Product ID | Product Name | Ca'  ->  MATCH
+  Parity: 18/20 identical answers across API & webhook
 
 3. LATENCY
 ------------------------------------------------------------------------
-  Avg: 624 ms | Min: 11 ms | Max: 7566 ms
+  Avg: 847 ms | Min: 11 ms | Max: 9730 ms
   Deterministic fast-path answers (0 tokens): 165/200
   LLM-generated answers                     : 35/200
 
 4. STYLE CHECK (no markdown / no citation brackets / human tone)
 ------------------------------------------------------------------------
   Answers with style violations: 1/200
-    - Q: can I return a product?
+    - Q: can you tell me when my order will arrive?
       violations: ['\\bI can certainly help you\\b']
-      answer: I can certainly help you with returns, but our current knowledge base does not define a universal return window so I can
+      answer: I can certainly help you check on your order if you provide your order ID, or your name and phone number.
 
 5. FAILED QUESTIONS (details)
 ------------------------------------------------------------------------
+  [faq-order] Q: what does available mean for an order?
+      expected: ['available', 'status']
+      missed  : ['status']
+      answer  : For an order, available means the order is ready.
   [faq-policy] Q: my order is pending, what should I do?
       expected: ['pending', 'status']
       missed  : ['status']
-      answer  : Your order is currently pending, and our system does not contain additional processing information right now.
+      answer  : Your order is still being processed and is currently pending. It will be dispatched soon.
+  [faq-store] Q: how do I know if a product is available?
+      expected: ['availability', 'field']
+      missed  : ['field']
+      answer  : You can check if a product is available by looking at the availability status listed for that item, which shows as in stock when it is ready for purch
+  [faq-policy] Q: can I cancel an order?
+      expected: ['cancel', 'eligibility']
+      missed  : ['eligibility']
+      answer  : You cannot change or cancel your order once it has been placed.
+  [faq-policy] Q: my payment failed, what should I do?
+      expected: ['not', 'troubleshooting']
+      missed  : ['troubleshooting']
+      answer  : The answer cannot be determined from the available data.
   [faq-policy] Q: what payment methods are supported?
       expected: ['not', 'payment', 'data']
-      missed  : ['data']
-      answer  : The provided records do not contain payment-method information.
+      missed  : ['payment']
+      answer  : The answer cannot be determined from the available data.
+  [faq-policy] Q: can I get a refund for an unavailable product?
+      expected: ['not', 'refund', 'availability']
+      missed  : ['availability']
+      answer  : Refund details cannot be determined from the available data.
+  [faq-policy] Q: can I return a product?
+      expected: ['not', 'return', 'policy']
+      missed  : ['policy']
+      answer  : The information regarding returns cannot be determined from the available data.
+  [faq-store] Q: what if the requested product does not exist?
+      expected: ['not', 'found', 'catalog']
+      missed  : ['not', 'found', 'catalog']
+      answer  : To find a product, you can search by its name, category, brand, or product ID, and if a product name is misspelled, a semantic match is used to find t
 
 6. SAMPLE PASSING ANSWERS
 ------------------------------------------------------------------------
@@ -129,18 +163,4 @@
 
 ========================================================================
   END OF EVALUATION REPORT
-=======================================================================
-
-APPENDIX — ACCEPTED FAILURES (LLM wording variance, not code bugs)
---------------------------------------------------------------------
-  1. [faq-policy] "my order is pending, what should I do?" — expected
-     ['pending', 'status']; answer confirms "pending" but omits the literal
-     word "status". Semantically correct.
-  2. [faq-policy] "what payment methods are supported?" — expected
-     ['not', 'payment', 'data']; answer says "do not contain payment-method
-     information" but omits the literal word "data". Semantically correct.
-  3. Style check flagged "I can certainly help you with returns…" on
-     "can I return a product?" — a transient LLM phrasing pattern; re-runs
-     intermittently pass. Not a regression.
-
-These were accepted as non-issues in v0.8.0 and remain unchanged.=
+========================================================================

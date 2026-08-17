@@ -61,11 +61,10 @@ async def _exact_match_lookup(
             c.document_id,
             d.source_uri,
             c.parent_chunk_id,
-            p.content AS parent_content,
+            (SELECT p.content FROM chunks p WHERE p.id = c.parent_chunk_id) AS parent_content,
             c.token_count
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
-        LEFT JOIN chunks p ON c.parent_chunk_id = p.id
         WHERE c.app_id = :app_id AND d.enabled = true AND ({where_clause})
         LIMIT :limit
     """)
@@ -100,12 +99,11 @@ async def hybrid_search(
             c.document_id,
             d.source_uri,
             c.parent_chunk_id,
-            p.content AS parent_content,
+            (SELECT p.content FROM chunks p WHERE p.id = c.parent_chunk_id) AS parent_content,
             c.token_count,
             ts_rank_cd(c.tsv, plainto_tsquery('english', :query)) AS bm25_score
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
-        LEFT JOIN chunks p ON c.parent_chunk_id = p.id
         WHERE c.app_id = :app_id
           AND d.enabled = true
           AND c.tsv @@ plainto_tsquery('english', :query)
@@ -121,12 +119,11 @@ async def hybrid_search(
             c.document_id,
             d.source_uri,
             c.parent_chunk_id,
-            p.content AS parent_content,
+            (SELECT p.content FROM chunks p WHERE p.id = c.parent_chunk_id) AS parent_content,
             c.token_count,
             (c.embedding <=> CAST(:embedding AS vector)) AS distance
         FROM chunks c
         JOIN documents d ON c.document_id = d.id
-        LEFT JOIN chunks p ON c.parent_chunk_id = p.id
         WHERE c.app_id = :app_id
           AND d.enabled = true
           AND c.embedding IS NOT NULL
