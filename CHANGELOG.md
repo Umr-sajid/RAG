@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.9.2 — Pure-AI answer toggle + configurable LLM API (2026-08-17)
+
+### New
+- **Answer mode toggle (hardcoded vs AI)**: every app now has a `deterministic_enabled` switch (default **off**). When off — the default on the website, curl, and webhooks — answers are generated entirely by the LLM: the persona, greeting, order-tracking, budget/compare/catalog, closest-match and structured-lookup fast-paths are skipped. When on, those hardcoded deterministic answers are allowed. A per-request `use_deterministic` override on the query API lets curl callers flip it for a single question.
+- **Configurable AI (LLM) API — new header "API" button** beside Usage and Prompt, opening a modal like the Prompt editor:
+  - **Apply-to scope**: "Same API for ALL apps" (global default) or a specific app (per-app override, which takes precedence).
+  - **Base URL / API key / model** fields, OpenAI-compatible — so a local LLaMA server (e.g. `http://localhost:11434/v1`) or any OpenAI-compatible provider can be connected without hardcoding keys in `.env`.
+  - **Test connection** button probes the endpoint and shows a green **“Connected Established”** state (with latency) on success.
+  - Settings persist in DB: per-app `llm_base_url` / `llm_api_key` / `llm_model` columns plus a `global_settings` singleton row.
+- Local/self-hosted servers get a longer generation budget (45s vs 2.4s) so a CPU LLaMA box can answer instead of timing out to the context fallback.
+
+### Verified
+- Toggle off → persona/greeting/order questions go to the LLM path; toggle on → identical questions return the hardcoded fast answers (0 tokens).
+- Per-app override beats global settings; global applies when no per-app override exists; `llm-test` returns `connected: true` "Connected Established (37 ms)" against a local server and graceful failures otherwise.
+
 ## v0.9.1 — Query-intent robustness fixes (2026-08-17)
 
 ### Fixed

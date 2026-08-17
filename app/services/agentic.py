@@ -19,12 +19,26 @@ from app.services.retrieval import hybrid_search
 logger = logging.getLogger(__name__)
 
 
+def _generation_timeout(llm_config: dict | None) -> float:
+    """Longer generation budget for local/self-hosted LLM servers (LLaMA, Ollama)."""
+    if not llm_config:
+        return 2.4
+    try:
+        host = (llm_config.get("base_url") or "").lower()
+        if host.startswith("http://") or "localhost" in host or "127.0.0.1" in host or "0.0.0.0" in host:
+            return 45.0
+    except Exception:  # noqa: BLE001
+        pass
+    return 2.4
+
+
 async def agentic_query(
     db: AsyncSession,
     redis: Redis,
     app: App,
     query: str,
     query_embedding: List[float],
+    llm_config: dict | None = None,
 ) -> dict[str, Any]:
     """Execute Agentic RAG workflow.
 
@@ -36,9 +50,17 @@ async def agentic_query(
     6. Return answer, usage stats, and list of sub-query tool calls made.
     """
     settings = get_settings()
+    llm_config = llm_config or {}
+    planner_key = (
+        llm_config.get("api_key") or settings.OPENAI_API_KEY or settings.GENERATION_API_KEY
+    )
+    planner_base = (
+        llm_config.get("base_url") or settings.OPENAI_BASE_URL or settings.GENERATION_BASE_URL
+    )
+    planner_model = llm_config.get("model") or settings.LLM_MODEL or settings.GENERATION_MODEL
     client = openai.AsyncOpenAI(
-        api_key=settings.OPENAI_API_KEY,
-        base_url=settings.OPENAI_BASE_URL,
+        api_key=planner_key,
+        base_url=planner_base,
     )
 
     tool_calls_log: list[str] = []
@@ -76,7 +98,7 @@ async def agentic_query(
 
         try:
             sub_q_res = await client.chat.completions.create(
-                model=settings.LLM_MODEL,
+                model=planner_model,
                 messages=[
                     {
                         "role": "system",
@@ -138,6 +160,8 @@ async def agentic_query(
         max_tokens=app.max_output_tokens or 800,
         app_name=app.name,
         system_prompt=app.system_prompt or None,
+        llm_config=llm_config,
+        timeout=_generation_timeout(llm_config),
     )
 
     total_tokens_in += gen_res["tokens_in"]

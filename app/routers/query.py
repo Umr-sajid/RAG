@@ -8,13 +8,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.asyncio import Redis
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import verify_api_key
 from app.config import get_settings
 from app.database import get_db, get_redis
-from app.models import App, Message, UsageLog
+from app.models import App, GlobalSetting, Message, UsageLog
 from app.schemas import ChunkScore, QueryRequest, QueryResponse, SourceChunk, UsageInfo
 from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
@@ -30,6 +30,36 @@ from app.services.retrieval import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/query", tags=["Query Pipeline"])
+
+
+async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
+    """Resolve the effective LLM connection for an app.
+
+    Precedence: per-app override (app.llm_*) -> global "same API for all apps"
+    setting (global_settings singleton) -> environment defaults (None here, so
+    the generation service falls back to its own defaults).
+
+    Returns a dict with keys base_url / api_key / model (only populated keys),
+    or None when no DB-level override exists.
+    """
+    if app.llm_base_url or app.llm_api_key or app.llm_model:
+        return {
+            "base_url": app.llm_base_url,
+            "api_key": app.llm_api_key,
+            "model": app.llm_model,
+        }
+    try:
+        stmt = select(GlobalSetting).where(GlobalSetting.id.is_(True))
+        row = (await db.execute(stmt)).scalar_one_or_none()
+    except Exception:  # noqa: BLE001
+        row = None
+    if row and (row.llm_base_url or row.llm_api_key or row.llm_model):
+        return {
+            "base_url": row.llm_base_url,
+            "api_key": row.llm_api_key,
+            "model": row.llm_model,
+        }
+    return None
 
 _LOOKUP_HINT_RE = re.compile(r"(price|cost|how much|worth|costs|pricing)\b", re.IGNORECASE)
 
@@ -1347,8 +1377,32 @@ async def run_query(
     # budget/catalog/stock fast-paths, which only understand product numbers.
     policy_intent = _REFUND_INTENT_RE.search(query_text)
 
+    # Deterministic fast-path toggle: when off (default), answers are generated
+    # entirely by the LLM — no hardcoded persona/greeting/order/catalog/cache
+    # messages. A per-request use_deterministic overrides the app setting.
+    use_deterministic = (
+        request.use_deterministic
+        if request.use_deterministic is not None
+        else bool(app.deterministic_enabled)
+    )
+
+    # Effective LLM connection for this app (per-app override > global settings).
+    llm_config = await _resolve_llm_config(db, app)
+
+    # Local/self-hosted LLM servers (LLaMA, Ollama) are typically slower than
+    # cloud APIs, so give them a longer generation budget. Fast built-in cloud
+    # providers keep the low 2.4s timeout for snappy answers.
+    generation_timeout = 2.4
+    if llm_config:
+        try:
+            host = (llm_config.get("base_url") or "").lower()
+            if host.startswith("http://") or "localhost" in host or "127.0.0.1" in host or "0.0.0.0" in host:
+                generation_timeout = 45.0
+        except Exception:  # noqa: BLE001
+            pass
+
     # 0. Persona / "who are you" fast-path (deterministic, no LLM persona leak).
-    if _PERSONA_RE.search(query_text) and not _PERSONA_PRODUCT_GUARD.search(query_text):
+    if use_deterministic and _PERSONA_RE.search(query_text) and not _PERSONA_PRODUCT_GUARD.search(query_text):
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
         log_entry = UsageLog(
             app_id=app.id,
@@ -1375,7 +1429,7 @@ async def run_query(
         )
 
     # 0. Greeting / small-talk fast-path (pure conversational input, no RAG/LLM)
-    greeting = _try_greeting(query_text)
+    greeting = _try_greeting(query_text) if use_deterministic else None
     if greeting and not _IM_INTENT_RE.search(query_text):
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
         log_entry = UsageLog(
@@ -1405,7 +1459,9 @@ async def run_query(
     # 0. Order-tracking fast-path: 'track my order', 'where is ORD-000432',
     # 'my name is X, what happened to my order?' — answered deterministically
     # from the order table rows (no LLM, exact statuses).
-    order_ans = await _try_order_lookup(db, app.id, query_text)
+    order_ans = (
+        await _try_order_lookup(db, app.id, query_text) if use_deterministic else None
+    )
     if order_ans:
         reply, source_chunks, used_chunk_ids = order_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -1470,7 +1526,11 @@ async def run_query(
             return cached_payload
 
     # 1.4 Budget/constraint fast-path: deterministic catalog math (closest/cheapest under $X).
-    budget_ans = await _try_budget_match(db, app.id, query_text) if not policy_intent else None
+    budget_ans = (
+        await _try_budget_match(db, app.id, query_text)
+        if use_deterministic and not policy_intent
+        else None
+    )
     if budget_ans:
         reply, source_chunks, used_chunk_ids = budget_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -1499,7 +1559,11 @@ async def run_query(
         )
 
     # 1.4.5 Catalog comparison fast-path: compare two named products (0 tokens).
-    compare_ans = await _try_compare_products(db, app.id, query_text) if not policy_intent else None
+    compare_ans = (
+        await _try_compare_products(db, app.id, query_text)
+        if use_deterministic and not policy_intent
+        else None
+    )
     if compare_ans:
         reply, source_chunks, used_chunk_ids = compare_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -1528,7 +1592,11 @@ async def run_query(
         )
 
     # 1.5 Catalog fast-path: deterministic stock / price / cheapest answers from table rows.
-    catalog_ans = await _try_catalog_match(db, app.id, query_text) if not policy_intent else None
+    catalog_ans = (
+        await _try_catalog_match(db, app.id, query_text)
+        if use_deterministic and not policy_intent
+        else None
+    )
     if catalog_ans:
         reply, source_chunks, used_chunk_ids = catalog_ans
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -1557,7 +1625,11 @@ async def run_query(
         )
 
     # 1.6 Closest-match fast-path: exact entity absent but nearest catalog model exists.
-    closest = await _try_closest_match(db, app.id, query_text) if not policy_intent else None
+    closest = (
+        await _try_closest_match(db, app.id, query_text)
+        if use_deterministic and not policy_intent
+        else None
+    )
     if closest:
         reply, source_chunks, used_chunk_ids = closest
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -1598,6 +1670,7 @@ async def run_query(
             app=app,
             query=query_text,
             query_embedding=query_embedding,
+            llm_config=llm_config,
         )
         answer = agent_res["answer"]
         sources = [
@@ -1645,7 +1718,11 @@ async def run_query(
         )
 
         # Direct structured lookup fast-path for catalog/price queries.
-        direct_answer = _try_structured_lookup(query_text, candidates) if not policy_intent else None
+        direct_answer = (
+            _try_structured_lookup(query_text, candidates)
+            if use_deterministic and not policy_intent
+            else None
+        )
         if direct_answer:
             used_chunk_ids = [str(c.chunk_id) for c in candidates[:rerank_k]]
             used_id_set = set(used_chunk_ids)
@@ -1708,8 +1785,9 @@ async def run_query(
                         context=context_str,
                         max_tokens=app.max_output_tokens or 800,
                         app_name=app.name,
-                        timeout=2.4,
+                        timeout=generation_timeout,
                         system_prompt=app.system_prompt or None,
+                        llm_config=llm_config,
                     )
                 except Exception as exc:
                     logger.warning(

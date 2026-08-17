@@ -2,7 +2,8 @@
 
 import asyncio
 import logging
-from typing import List, Tuple
+import time
+from typing import List, Optional, Tuple
 
 import openai
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -104,18 +105,20 @@ async def _generate_call(
     app_name: str,
     settings,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    llm_config: Optional[dict] = None,
 ) -> dict:
     """Single (retried internally) LLM generation attempt."""
+    llm_config = llm_config or {}
     client = openai.AsyncOpenAI(
-        api_key=settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
-        base_url=settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
+        api_key=llm_config.get("api_key") or settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
+        base_url=llm_config.get("base_url") or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
     )
 
     system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
     user_prompt = f"CONTEXT:\n{context}\n\nQUERY:\n{query}"
 
     response = await client.chat.completions.create(
-        model=settings.GENERATION_MODEL or settings.LLM_MODEL,
+        model=llm_config.get("model") or settings.GENERATION_MODEL or settings.LLM_MODEL,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -137,6 +140,43 @@ async def _generate_call(
     }
 
 
+async def test_llm_connection(
+    base_url: str,
+    api_key: str,
+    model: str,
+    timeout: float = 12.0,
+) -> Tuple[bool, str, Optional[int]]:
+    """Probe an OpenAI-compatible LLM endpoint (cloud key or local LLaMA/Ollama).
+
+    Returns ``(connected, message, latency_ms)``. ``connected`` is True when the
+    endpoint answers a trivial prompt, so a LocalAI-style ``http://localhost:...``
+    URL shows the green "Connected Established" state in the console.
+    """
+    settings = get_settings()
+    start = time.perf_counter()
+    try:
+        client = openai.AsyncOpenAI(
+            api_key=api_key or settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
+            base_url=base_url or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
+        )
+        response = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=model or settings.GENERATION_MODEL or settings.LLM_MODEL,
+                messages=[{"role": "user", "content": "Reply with the single word: OK"}],
+                max_tokens=5,
+                temperature=0.0,
+            ),
+            timeout=timeout,
+        )
+        latency = int((time.perf_counter() - start) * 1000)
+        text = (response.choices[0].message.content or "").strip()
+        return True, f"Connected Established ({latency} ms)", latency
+    except asyncio.TimeoutError:
+        return False, f"Connection timed out after {timeout:.0f}s — is the server running?", None
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Connection failed: {str(exc)[:200]}", None
+
+
 async def generate_answer(
     query: str,
     context: str,
@@ -144,8 +184,13 @@ async def generate_answer(
     app_name: str = "",
     timeout: float = 2.4,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    llm_config: Optional[dict] = None,
 ) -> dict:
     """Generate synthesized answer from context using external OpenAI LLM call.
+
+    ``llm_config`` optionally overrides the provider connection with per-app or
+    global settings: ``{"base_url": ..., "api_key": ..., "model": ...}``. Any
+    key left unset falls back to the environment default.
 
     Total wall-clock time is capped at ``timeout`` seconds (including internal
     retries) so a slow or rate-limited provider cannot stall the response; when
@@ -157,7 +202,7 @@ async def generate_answer(
     settings = get_settings()
     try:
         return await asyncio.wait_for(
-            _generate_call(query, context, max_tokens, app_name, settings, system_prompt),
+            _generate_call(query, context, max_tokens, app_name, settings, system_prompt, llm_config),
             timeout=timeout,
         )
     except asyncio.TimeoutError:

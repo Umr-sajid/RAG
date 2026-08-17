@@ -50,6 +50,12 @@ class App(Base):
     webhook_verify_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     webhook_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
     system_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    deterministic_enabled: Mapped[bool] = mapped_column(
+        BOOLEAN, default=False
+    )
+    llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
+    llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
     enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -172,3 +178,21 @@ class Message(Base):
     )
 
     app: Mapped["App"] = relationship("App", back_populates="messages")
+
+
+class GlobalSetting(Base):
+    """Singleton row of global LLM configuration used when a specific app does
+    not override its own LLM connection (base URL / API key / model).
+
+    ``id`` is always ``true`` so there is exactly one configurable row.
+    """
+
+    __tablename__ = "global_settings"
+
+    id: Mapped[bool] = mapped_column(BOOLEAN, primary_key=True, default=True)
+    llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
+    llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

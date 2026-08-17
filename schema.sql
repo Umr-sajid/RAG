@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS apps (
     webhook_verify_token VARCHAR(255),
     webhook_enabled  BOOLEAN DEFAULT false,
     system_prompt    TEXT,
+    deterministic_enabled BOOLEAN DEFAULT false,
+    llm_base_url     VARCHAR(500),
+    llm_api_key      VARCHAR(255),
+    llm_model        VARCHAR(200),
     enabled          BOOLEAN DEFAULT true,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
@@ -57,6 +61,18 @@ CREATE TABLE IF NOT EXISTS apps (
 CREATE TRIGGER update_apps_modtime
     BEFORE UPDATE ON apps
     FOR EACH ROW EXECUTE FUNCTION update_modified_column();
+
+-- ============================================================
+-- Global settings table: singleton row of the "same API for all
+-- apps" LLM connection (base URL / API key / model).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS global_settings (
+    id              BOOLEAN PRIMARY KEY DEFAULT true,
+    llm_base_url    VARCHAR(500),
+    llm_api_key     VARCHAR(255),
+    llm_model       VARCHAR(200),
+    updated_at      TIMESTAMPTZ DEFAULT now()
+);
 
 -- ============================================================
 -- Documents table: ingested source documents

@@ -93,6 +93,51 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure apps.system_prompt column: %s", e)
 
     try:
+        # Ensure deterministic fast-path toggle column (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS deterministic_enabled BOOLEAN DEFAULT false"
+            ))
+        logger.info("apps.deterministic_enabled column ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps.deterministic_enabled column: %s", e)
+
+    try:
+        # Ensure per-app LLM connection override columns (idempotent for existing DBs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS llm_base_url VARCHAR(500)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS llm_api_key VARCHAR(255)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS llm_model VARCHAR(200)"
+            ))
+        logger.info("apps llm override columns ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps llm override columns: %s", e)
+
+    try:
+        # Ensure global settings table + singleton row ("same API for all apps").
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS global_settings (
+                    id          BOOLEAN PRIMARY KEY DEFAULT true,
+                    llm_base_url VARCHAR(500),
+                    llm_api_key VARCHAR(255),
+                    llm_model   VARCHAR(200),
+                    updated_at  TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "INSERT INTO global_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING"
+            ))
+        logger.info("global_settings table ready.")
+    except Exception as e:
+        logger.warning("Could not ensure global_settings table: %s", e)
+
+    try:
         # Ensure per-app enabled toggle (idempotent for existing DBs).
         async with engine.begin() as conn:
             await conn.execute(text(

@@ -9,15 +9,20 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import App
+from app.models import App, GlobalSetting
 from app.schemas import (
     AppCreate,
     AppCreateResponse,
     AppResponse,
     AppUpdate,
+    GlobalLLMSettings,
+    GlobalLLMUpdate,
+    LLMTestRequest,
+    LLMTestResult,
     WebhookConfigResponse,
     WebhookUpdate,
 )
+from app.services.generation import test_llm_connection
 
 router = APIRouter(prefix="/apps", tags=["Multi-Tenant Apps"])
 
@@ -50,6 +55,7 @@ async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
         max_agent_tool_calls=payload.max_agent_tool_calls,
         regex_boost_patterns=regex_patterns_json,
         cache_enabled=payload.cache_enabled,
+        deterministic_enabled=payload.deterministic_enabled,
     )
 
     db.add(app)
@@ -66,6 +72,58 @@ async def list_apps(db: AsyncSession = Depends(get_db)):
     stmt = select(App).order_by(App.created_at.desc())
     result = await db.execute(stmt)
     return result.scalars().all()
+
+
+@router.get("/llm-settings", response_model=GlobalLLMSettings)
+async def get_global_llm_settings(db: AsyncSession = Depends(get_db)):
+    """Return the global "same API for all apps" LLM connection settings."""
+    stmt = select(GlobalSetting).where(GlobalSetting.id == True)  # noqa: E712
+    row = (await db.execute(stmt)).scalar_one_or_none()
+    if not row:
+        return GlobalLLMSettings()
+    return GlobalLLMSettings(
+        llm_base_url=row.llm_base_url,
+        llm_api_key=row.llm_api_key,
+        llm_model=row.llm_model,
+    )
+
+
+@router.put("/llm-settings", response_model=GlobalLLMSettings)
+async def update_global_llm_settings(
+    payload: GlobalLLMUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    """Update the global LLM connection. Empty strings clear that field."""
+    stmt = select(GlobalSetting).where(GlobalSetting.id == True)  # noqa: E712
+    row = (await db.execute(stmt)).scalar_one_or_none()
+    if not row:
+        row = GlobalSetting(id=True)
+        db.add(row)
+
+    update_data = payload.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(row, key, (value or None) if isinstance(value, str) else value)
+
+    await db.commit()
+    await db.refresh(row)
+    return GlobalLLMSettings(
+        llm_base_url=row.llm_base_url,
+        llm_api_key=row.llm_api_key,
+        llm_model=row.llm_model,
+    )
+
+
+@router.post("/llm-test", response_model=LLMTestResult)
+async def test_llm(payload: LLMTestRequest):
+    """Probe an OpenAI-compatible LLM endpoint (cloud key or local LLaMA).
+
+    Returns connected=True with a green "Connected Established" state when the
+    endpoint answers, so a LocalAI-style local URL can be validated before save.
+    """
+    connected, message, latency = await test_llm_connection(
+        payload.base_url, payload.api_key, payload.model
+    )
+    return LLMTestResult(connected=connected, message=message, latency_ms=latency)
 
 
 @router.get("/{app_id}", response_model=AppResponse)
@@ -102,6 +160,9 @@ async def update_app(
     update_data = payload.model_dump(exclude_unset=True)
     if "system_prompt" in update_data and not (update_data["system_prompt"] or "").strip():
         update_data["system_prompt"] = None
+    for key in ("llm_base_url", "llm_api_key", "llm_model"):
+        if key in update_data and not (update_data[key] or "").strip():
+            update_data[key] = None
     if "regex_boost_patterns" in update_data and update_data["regex_boost_patterns"] is not None:
         update_data["regex_boost_patterns"] = [
             p.model_dump() if hasattr(p, "model_dump") else p
