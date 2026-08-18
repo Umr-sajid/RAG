@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.1.1 — Fix mysterious generation failures + real on-screen errors (2026-08-18)
+
+### Fixed
+- **Mysterious 404 `NotFoundError` generation failures while the connection test stayed green**: a stale junk `llm_base_url` (e.g. `https://www.google.com`) left over from earlier testing on an app silently overrode the valid global cloud API key, so every query sent the LLM request to the junk URL. Legacy rows now only honor a base URL that plausibly points at an LLM endpoint (`localhost`, `127.0.0.1`, a port, `/v1`, or a known provider host); junk URLs fall through to the global config.
+- **Answers failed even with a valid key**: the query path gave cloud generation only a **2.4s budget** while the modal's connection test sends a tiny 5-token "OK" probe with 12s — so a green test never proved a full answer (context + up to 800 output tokens, often 5-15s, more on throttled free tiers) could finish. Cloud generation budget is now **60s** (local stays 90s).
+- **Latency was inflated by hidden retries**: the OpenAI SDK's own `max_retries=2` stacked on top of the tenacity 3-attempt wrapper (up to 9 attempts). SDK retries are now disabled (`max_retries=0`); tenacity alone controls retries.
+
+### New
+- **Real on-screen errors**: `QueryResponse` now carries an `error` field and the chat UI renders it as a red notice under the answer instead of only showing the generic "language service temporarily unavailable" line. Errors are classified into actionable one-liners (404 model not found, 401 bad key, 403 not authorized, 429 rate limit, timeout, unreachable) — tenacity's `RetryError` wrapper is unwrapped first so the real cause is reported.
+
+### Verified
+- Stale `https://www.google.com` base URL: previously 404 fallback; now ignored → valid global Gemini key used.
+- Ecommerce + NovaMart apps answer correctly through the global cloud config (no error field).
+- Bogus model name → on-screen "The model name was not found by the API provider (404)…".
+
 ## v1.1.0 — AI connection overhaul: exclusive cloud/local modes, modern model picker (2026-08-18)
 
 ### Fixed

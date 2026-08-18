@@ -253,6 +253,7 @@
   .sources summary { color: var(--text); cursor: pointer; font-weight: 600; font-size: 11px; }
   .sources .src { margin-top: 6px; color: var(--muted); font-size: 11px; }
   .sources .src .uri { color: var(--text); font-family: ui-monospace, monospace; font-size: 10px; }
+  .llm-error { margin-top: 8px; background: rgba(255, 80, 80, 0.1); border: 1px solid var(--err); color: var(--err); border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45; }
   .src-text { max-height: 120px; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-top: 4px; font-size: 11px; }
   .empty { color: var(--muted); text-align: center; padding: 46px 20px; font-size: 13px; margin: auto; }
   .empty .big { font-size: 26px; margin-bottom: 10px; }
@@ -1615,7 +1616,8 @@ async function sendQuery() {
         ${d.tool_calls && d.tool_calls.length ? `<span class="tag">agentic: ${esc(d.tool_calls.join("; "))}</span>` : ""}
       </div>`;
     pending.classList.remove("bot");
-    pending.innerHTML = esc(stripCitations(d.answer)) + meta + sourcesHtml;
+    const errHtml = d.error ? `<div class="llm-error">⚠ Generation failed: ${esc(d.error)}</div>` : "";
+    pending.innerHTML = esc(stripCitations(d.answer)) + errHtml + meta + sourcesHtml;
   } catch (e) {
     pending.remove();
     toast("Query failed: " + e.message);

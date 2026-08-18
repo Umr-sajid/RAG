@@ -112,6 +112,7 @@ async def _generate_call(
     client = openai.AsyncOpenAI(
         api_key=llm_config.get("api_key") or settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
         base_url=llm_config.get("base_url") or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
+        max_retries=0,
     )
 
     system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT

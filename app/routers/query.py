@@ -1,15 +1,18 @@
 """Router for RAG Query execution endpoint."""
 
+import asyncio
 import logging
 import re
 import time
 from typing import List, Optional, Tuple
 from uuid import UUID
 
+import openai
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.asyncio import Redis
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tenacity import RetryError
 
 from app.auth import verify_api_key
 from app.config import get_settings
@@ -30,6 +33,25 @@ from app.services.retrieval import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/query", tags=["Query Pipeline"])
+
+
+_PLAUSIBLE_LLM_URL_RE = re.compile(
+    r"localhost|127\.0\.0\.1|0\.0\.0\.0|:[0-9]{2,5}|/v1|openai\.com|openrouter|"
+    r"generativelanguage|googleapis|anthropic|azure|together|groq|mistral|"
+    r"deepseek|cohere|perplexity|ollama",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_llm_endpoint(url: Optional[str]) -> bool:
+    """True when a legacy base URL plausibly points at an LLM API server.
+
+    Junk values that were never real endpoints (e.g. ``https://www.google.com``)
+    must not silently override a valid global cloud config — they were the cause
+    of mysterious ``NotFoundError`` (404) generation failures while the modal's
+    connection test (which uses the user's own key/model) stayed green.
+    """
+    return bool(url and _PLAUSIBLE_LLM_URL_RE.search(url.strip()))
 
 
 async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
@@ -58,10 +80,14 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
                 return None
             return {"api_key": row.llm_api_key, "model": row.llm_model}
         # Legacy rows without llm_connection: infer from what is populated.
-        if getattr(row, "llm_base_url", None):
-            return {"base_url": row.llm_base_url, "model": row.llm_model}
-        if getattr(row, "llm_api_key", None):
-            return {"api_key": row.llm_api_key, "model": row.llm_model}
+        base_url = getattr(row, "llm_base_url", None)
+        api_key = getattr(row, "llm_api_key", None)
+        if base_url and api_key:
+            return {"base_url": base_url, "api_key": api_key, "model": row.llm_model}
+        if base_url and _looks_like_llm_endpoint(base_url):
+            return {"base_url": base_url, "model": row.llm_model}
+        if api_key:
+            return {"api_key": api_key, "model": row.llm_model}
         return None
 
     pick = _pick(app)
@@ -1348,6 +1374,48 @@ def _sources_json(sources: List[SourceChunk]) -> List[dict]:
     ]
 
 
+def _friendly_llm_error(exc: Exception) -> str:
+    """Human-readable one-liner for a generation failure, for on-screen display.
+
+    OpenAI SDK errors carry a structured ``message``; connection-level failures
+    (DNS, TLS, 404 HTML pages, etc.) surface as bare exceptions whose string is
+    either empty or an HTML dump — neither is useful in the chat UI. Return a
+    short, actionable explanation instead.
+    """
+    if isinstance(exc, asyncio.TimeoutError):
+        return (
+            "The language model took too long to respond. If you're using a "
+            "cloud provider, the model or plan may be slow right now; try again "
+            "or pick a faster model."
+        )
+    # tenacity wraps the last underlying exception in a RetryError after the
+    # retry budget is exhausted — unwrap it so we can classify the real cause.
+    if isinstance(exc, RetryError):
+        try:
+            exc = exc.last_attempt.result()
+        except BaseException as inner:  # noqa: BLE001
+            exc = inner
+    if isinstance(exc, openai.NotFoundError):
+        return (
+            "The model name was not found by the API provider (404). Check that "
+            "the model selected in the app's LLM settings actually exists for "
+            "your account/key."
+        )
+    if isinstance(exc, openai.AuthenticationError):
+        return "The API key was rejected (401). Double-check it in the app's LLM settings."
+    if isinstance(exc, openai.PermissionDeniedError):
+        return "The API key is not authorized for this model (403). Check plan/region access."
+    if isinstance(exc, openai.RateLimitError):
+        return "Rate limit hit (429) — the provider is throttling requests. Wait a moment and try again."
+    msg = (getattr(exc, "message", None) or str(exc) or "").strip()
+    if not msg or "<!DOCTYPE" in msg or "<html" in msg.lower():
+        return (
+            "The language model could not be reached. Check the app's LLM "
+            "connection settings (API key / Base URL / model) and try again."
+        )
+    return msg[:300]
+
+
 def _fallback_answer(query: str, reranked: List[ChunkScore]) -> str:
     """Context-based fallback when the LLM is temporarily unavailable (e.g. rate-limited)."""
     if not reranked:
@@ -1405,14 +1473,18 @@ async def run_query(
     llm_config = await _resolve_llm_config(db, app)
 
     # Local/self-hosted LLM servers (LLaMA, Ollama) are typically slower than
-    # cloud APIs, so give them a longer generation budget. Fast built-in cloud
-    # providers keep the low 2.4s timeout for snappy answers.
-    generation_timeout = 2.4
+    # cloud APIs, so give them a longer generation budget. Cloud providers get
+    # a healthy budget too: a real answer (full context + up to 800 output
+    # tokens) routinely takes 5-15s, while the modal's connection test only
+    # sends a 5-token "OK" probe — so a green test is NOT proof that a full
+    # generation fits inside a few seconds. The internal 3-attempt retry with
+    # backoff must also fit in this budget. Use 60s for cloud, 90s for local.
+    generation_timeout = 60.0
     if llm_config:
         try:
             host = (llm_config.get("base_url") or "").lower()
             if host.startswith("http://") or "localhost" in host or "127.0.0.1" in host or "0.0.0.0" in host:
-                generation_timeout = 45.0
+                generation_timeout = 90.0
         except Exception:  # noqa: BLE001
             pass
 
@@ -1676,6 +1748,7 @@ async def run_query(
     query_embedding = await embed_query(query_text)
 
     tool_calls_log = None
+    gen_error = None
 
     if effective_mode == "agentic":
         # 3a. Agentic RAG Pipeline
@@ -1814,11 +1887,13 @@ async def run_query(
                         "answer": _fallback_answer(query_text, reranked),
                         "tokens_in": 0,
                         "tokens_out": 0,
+                        "error": _friendly_llm_error(exc),
                     }
 
                 answer = gen_res["answer"]
                 tokens_in = gen_res["tokens_in"]
                 tokens_out = gen_res["tokens_out"]
+                gen_error = gen_res.get("error")
 
             used_id_set = set(used_chunk_ids)
             sources = [
@@ -1853,6 +1928,7 @@ async def run_query(
         usage=usage_info,
         cached=False,
         tool_calls=tool_calls_log,
+        error=gen_error,
     )
 
     # 4. Cache result in Redis — only when the caller explicitly opted in to

@@ -192,6 +192,7 @@ class QueryResponse(BaseModel):
     usage: UsageInfo
     cached: bool = False
     tool_calls: Optional[List[str]] = None
+    error: Optional[str] = None
 
 
 # Internal Chunk Score Schema
