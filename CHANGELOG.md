@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.1 — API modal: model autofetch, cloud/local toggle, connection-test fix (2026-08-18)
+
+### Fixed
+- **Connection test always failed "for no reason"** — the modal's API-key input shared `id="apiKey"` with the sidebar's readonly app-key field, so `getElementById` always read the sidebar field and the test/save sent an empty/wrong key. The modal key input is now `apiLlmKey` (unique).
+- **Spacey vertical layout** — the per-app selector and "Apply to" dropdown now sit side by side (flex row) instead of stacking, removing the unexplained tall gap.
+
+### New
+- **☁ Cloud API key / 🖥 Local model (LLaMA) toggle** in the API modal: Local mode hides the API key field and auto-fills `http://localhost:11434/v1` for Ollama/LLaMA-style servers.
+- **Automatic model fetch** — as soon as a Base URL (and API key, when in Cloud mode) is entered, the console calls the provider's OpenAI-compatible `/models` endpoint and populates the model dropdown (datalist) so the user picks their model instead of typing it. Works for cloud providers (OpenRouter: 412 models) and local servers.
+
+### Backend
+- New `POST /apps/llm-models` endpoint (`LLMModelsRequest` / `LLMModelsResult`): fetches and returns sorted model IDs from any OpenAI-compatible `/models` endpoint; graceful failure when the server is down.
+
 ## v0.9.2 — Pure-AI answer toggle + configurable LLM API (2026-08-17)
 
 ### New

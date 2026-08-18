@@ -109,6 +109,17 @@ class LLMTestResult(BaseModel):
     latency_ms: Optional[int] = None
 
 
+class LLMModelsRequest(BaseModel):
+    base_url: str = Field(..., min_length=1, max_length=500)
+    api_key: str = Field(default="", max_length=255)
+
+
+class LLMModelsResult(BaseModel):
+    ok: bool
+    message: str
+    models: List[str] = Field(default_factory=list)
+
+
 # Ingestion Schemas
 class IngestRequest(BaseModel):
     source_uri: Optional[str] = Field(None, description="URI or path identifier for the source")

@@ -177,6 +177,36 @@ async def test_llm_connection(
         return False, f"Connection failed: {str(exc)[:200]}", None
 
 
+async def list_llm_models(
+    base_url: str,
+    api_key: str,
+    timeout: float = 12.0,
+) -> Tuple[bool, str, List[str]]:
+    """Fetch the list of model IDs exposed by an OpenAI-compatible endpoint.
+
+    Works for cloud providers (OpenAI, Google Gemini OpenAI-compat, OpenRouter)
+    and local servers (Ollama/LLaMA at http://localhost:11434/v1) that expose a
+    ``GET /models`` endpoint. Returns ``(ok, message, models)`` where ``models``
+    is a sorted list of model IDs, empty when the endpoint does not expose a
+    model listing.
+    """
+    settings = get_settings()
+    try:
+        client = openai.AsyncOpenAI(
+            api_key=api_key or settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
+            base_url=base_url or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
+        )
+        listing = await asyncio.wait_for(client.models.list(), timeout=timeout)
+        models = sorted({m.id for m in listing.data})
+        if not models:
+            return True, "Endpoint reached, but no models listed.", []
+        return True, f"Found {len(models)} model(s).", models
+    except asyncio.TimeoutError:
+        return False, f"Model list timed out after {timeout:.0f}s — is the server running?", []
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Could not fetch models: {str(exc)[:200]}", []
+
+
 async def generate_answer(
     query: str,
     context: str,

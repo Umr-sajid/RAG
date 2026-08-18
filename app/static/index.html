@@ -517,33 +517,56 @@
 
 <!-- AI / LLM API modal -->
 <div class="scrim" id="apiScrim">
-  <div class="modal" style="max-width:640px">
+  <div class="modal" style="max-width:620px">
     <div class="m-head">
       <span class="m-title" id="apiTitle">AI (LLM) API</span>
       <button class="btn sm" id="apiClose">Close</button>
     </div>
-    <div class="m-body" id="apiBody" style="display:flex;flex-direction:column;gap:10px;padding:16px">
-      <div class="hint" id="apiScopeHint">Choose who this LLM connection applies to.</div>
-      <label for="apiScope">Apply to</label>
-      <select id="apiScope">
-        <option value="global">Same API for ALL apps (global default)</option>
-        <option value="app">Specific app</option>
-      </select>
-      <div id="apiAppRow" style="display:none">
-        <label for="apiAppSel">App</label>
-        <select id="apiAppSel"></select>
+    <div class="m-body" id="apiBody" style="display:flex;flex-direction:column;gap:10px;padding:14px 16px;white-space:normal;overflow-y:auto">
+      <div class="hint" id="apiScopeHint" style="margin:0">Choose who this LLM connection applies to.</div>
+
+      <div style="display:flex;gap:10px;align-items:flex-end">
+        <div style="flex:1;min-width:0">
+          <label for="apiScope" style="display:block;margin-bottom:3px">Apply to</label>
+          <select id="apiScope" style="width:100%">
+            <option value="global">Same API for ALL apps (global default)</option>
+            <option value="app">Specific app</option>
+          </select>
+        </div>
+        <div id="apiAppRow" style="flex:1.2;min-width:0;display:none">
+          <label for="apiAppSel" style="display:block;margin-bottom:3px">App</label>
+          <select id="apiAppSel" style="width:100%"></select>
+        </div>
       </div>
-      <label for="apiBaseUrl">Base URL (OpenAI-compatible) — local LLaMA: e.g. http://localhost:11434/v1</label>
-      <input type="text" id="apiBaseUrl" spellcheck="false" placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
-        style="font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
-      <label for="apiKey">API Key (blank = anonymous / local server)</label>
-      <input type="password" id="apiKey" spellcheck="false" placeholder="sk-… or leave blank for LocalAI"
-        style="font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
-      <label for="apiModel">Model</label>
-      <input type="text" id="apiModel" spellcheck="false" placeholder="gemini-flash-lite-latest"
-        style="font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+
+      <div style="display:flex;gap:6px;align-items:center">
+        <span style="font-size:12px;color:var(--muted);font-weight:700">Connection:</span>
+        <button class="btn sm" id="apiModeCloud" style="font-weight:700" title="A hosted provider: OpenAI, Google Gemini, OpenRouter, etc.">☁ Cloud API key</button>
+        <button class="btn sm" id="apiModeLocal" title="A local LLaMA/Ollama server running on your own machine">🖥 Local model (LLaMA)</button>
+      </div>
+
+      <div>
+        <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Base URL <span style="color:var(--muted);font-weight:400">(OpenAI-compatible)</span></label>
+        <input type="text" id="apiBaseUrl" spellcheck="false"
+          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      </div>
+
+      <div id="apiKeyRow">
+        <label for="apiLlmKey" style="display:block;margin-bottom:3px">API Key</label>
+        <input type="password" id="apiLlmKey" spellcheck="false" autocomplete="off"
+          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      </div>
+
+      <div>
+        <label for="apiModel" style="display:block;margin-bottom:3px">Model <span style="color:var(--muted);font-weight:400">(fetched automatically, or type your own)</span></label>
+        <input type="text" id="apiModel" list="apiModelList" spellcheck="false"
+          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+        <datalist id="apiModelList"></datalist>
+        <div class="hint" id="apiModelsHint" style="margin:3px 0 0"></div>
+      </div>
+
       <div id="apiTestResult"></div>
-      <div class="hint">When the endpoint answers a test prompt, the green “Connected Established” badge lights up.</div>
+      <div class="hint" style="margin:0">Set the key/URL, then save — or test first with the button below.</div>
     </div>
     <div class="m-foot">
       <button class="btn" id="apiTest" title="Probe this endpoint before saving">Test connection</button>
@@ -1201,6 +1224,25 @@ $("btnDeterministic").onclick = () => {
 
 /* ---------------- AI / LLM API modal ---------------- */
 let _apiAppsCache = [];
+let _apiMode = "cloud"; // "cloud" | "local"
+let _apiFetchTimer = null;
+
+const API_LOCAL_DEFAULT = "http://localhost:11434/v1";
+
+function setApiMode(mode) {
+  _apiMode = mode;
+  const cloud = $("apiModeCloud"), local = $("apiModeLocal");
+  cloud.classList.toggle("primary", mode === "cloud");
+  local.classList.toggle("primary", mode === "local");
+  const keyRow = $("apiKeyRow");
+  keyRow.style.display = mode === "cloud" ? "" : "none";
+  if (mode === "local") {
+    $("apiLlmKey").value = "";
+    const base = $("apiBaseUrl");
+    if (!base.value || base.value === API_LOCAL_DEFAULT) base.value = API_LOCAL_DEFAULT;
+  }
+}
+
 function openApiModal() {
   const sc = $("apiScrim");
   $("apiAppRow").style.display = "none";
@@ -1212,7 +1254,6 @@ function openApiModal() {
 function closeApiModal() { $("apiScrim").classList.remove("open"); }
 
 async function refreshApiModalScope() {
-  // Populate the per-app selector.
   const sel = $("apiAppSel");
   const prev = sel.value;
   try {
@@ -1224,17 +1265,36 @@ async function refreshApiModalScope() {
   } catch (e) { toast("API modal: " + e.message); }
 }
 
+async function fetchApiModels(showResult = true) {
+  const base = $("apiBaseUrl").value.trim();
+  if (!base) { if (showResult) $("apiModelsHint").innerHTML = "Enter a Base URL first, then models load here."; return; }
+  const key = $("apiLlmKey").value.trim();
+  const dl = $("apiModelList"), hint = $("apiModelsHint");
+  if (showResult) { hint.innerHTML = "Fetching models…"; }
+  try {
+    const r = await api("/apps/llm-models", { method: "POST", body: JSON.stringify({ base_url: base, api_key: key }) });
+    dl.innerHTML = (r.models || []).map(m => `<option value="${esc(m)}"></option>`).join("");
+    const cur = $("apiModel").value.trim();
+    if (r.ok && r.models.length && !cur) $("apiModel").value = r.models[0];
+    hint.innerHTML = r.ok
+      ? `<span style="color:var(--ok)">● ${esc(r.message)}</span>`
+      : `<span style="color:var(--err)">● ${esc(r.message)}</span>`;
+  } catch (e) { hint.innerHTML = `<span style="color:var(--err)">● ${esc(e.message)}</span>`; }
+}
+
 async function loadApiFields() {
   const scope = $("apiScope").value;
   $("apiAppRow").style.display = scope === "app" ? "" : "none";
   $("apiTestResult").innerHTML = "";
-  const base = $("apiBaseUrl"), key = $("apiKey"), model = $("apiModel");
+  $("apiModelsHint").innerHTML = "";
+  const base = $("apiBaseUrl"), key = $("apiLlmKey"), model = $("apiModel");
   if (scope === "global") {
     try {
       const g = await api("/apps/llm-settings");
       base.value = g.llm_base_url || "";
       key.value = g.llm_api_key || "";
       model.value = g.llm_model || "";
+      $("apiTitle").textContent = "AI (LLM) API";
     } catch (e) { toast("Load global API: " + e.message); }
   } else {
     const aid = $("apiAppSel").value;
@@ -1247,9 +1307,22 @@ async function loadApiFields() {
       $("apiTitle").textContent = "AI (LLM) API — " + a.name;
     } catch (e) { toast("Load app API: " + e.message); }
   }
+  const isLocal = /^http:\/\//i.test(base.value) || base.value.includes("localhost") || base.value.includes("127.0.0.1") || base.value.includes("0.0.0.0");
+  setApiMode(isLocal ? "local" : "cloud");
+  fetchApiModels(false);
 }
 $("apiScope").onchange = loadApiFields;
 $("apiAppSel").onchange = loadApiFields;
+$("apiModeCloud").onclick = () => setApiMode("cloud");
+$("apiModeLocal").onclick = () => setApiMode("local");
+$("apiBaseUrl").oninput = () => {
+  if (_apiFetchTimer) clearTimeout(_apiFetchTimer);
+  _apiFetchTimer = setTimeout(() => fetchApiModels(true), 700);
+};
+$("apiLlmKey").oninput = () => {
+  if (_apiFetchTimer) clearTimeout(_apiFetchTimer);
+  _apiFetchTimer = setTimeout(() => fetchApiModels(true), 700);
+};
 
 $("apiClose").onclick = closeApiModal;
 $("apiScrim").addEventListener("click", (e) => { if (e.target === $("apiScrim")) closeApiModal(); });
@@ -1258,7 +1331,7 @@ $("apiTest").onclick = async () => {
   const btn = $("apiTest");
   const box = $("apiTestResult");
   const base = $("apiBaseUrl").value.trim();
-  const key = $("apiKey").value.trim();
+  const key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
   if (!base) { toast("Enter a Base URL first"); return; }
   btn.disabled = true; btn.textContent = "Testing…";
@@ -1277,7 +1350,7 @@ $("apiTest").onclick = async () => {
 $("apiSave").onclick = async () => {
   const scope = $("apiScope").value;
   const base = $("apiBaseUrl").value.trim();
-  const key = $("apiKey").value.trim();
+  const key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
   const btn = $("apiSave");
   btn.disabled = true; btn.textContent = "Saving…";

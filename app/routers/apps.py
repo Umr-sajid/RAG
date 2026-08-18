@@ -17,12 +17,14 @@ from app.schemas import (
     AppUpdate,
     GlobalLLMSettings,
     GlobalLLMUpdate,
+    LLMModelsRequest,
+    LLMModelsResult,
     LLMTestRequest,
     LLMTestResult,
     WebhookConfigResponse,
     WebhookUpdate,
 )
-from app.services.generation import test_llm_connection
+from app.services.generation import list_llm_models, test_llm_connection
 
 router = APIRouter(prefix="/apps", tags=["Multi-Tenant Apps"])
 
@@ -124,6 +126,17 @@ async def test_llm(payload: LLMTestRequest):
         payload.base_url, payload.api_key, payload.model
     )
     return LLMTestResult(connected=connected, message=message, latency_ms=latency)
+
+
+@router.post("/llm-models", response_model=LLMModelsResult)
+async def list_models(payload: LLMModelsRequest):
+    """Fetch available model IDs from an OpenAI-compatible endpoint.
+
+    Used by the console API modal to auto-populate the model dropdown once the
+    base URL / API key is entered — supports cloud providers and local LLaMA.
+    """
+    ok, message, models = await list_llm_models(payload.base_url, payload.api_key)
+    return LLMModelsResult(ok=ok, message=message, models=models)
 
 
 @router.get("/{app_id}", response_model=AppResponse)
