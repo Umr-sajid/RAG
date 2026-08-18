@@ -39,26 +39,41 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
     setting (global_settings singleton) -> environment defaults (None here, so
     the generation service falls back to its own defaults).
 
+    ``llm_connection`` makes cloud/local mutually exclusive:
+    - "cloud" → the API key is used and base_url is left empty so the
+      generation service falls back to the default provider URL.
+    - "local"  → the base_url is used and api_key is left empty.
+
     Returns a dict with keys base_url / api_key / model (only populated keys),
     or None when no DB-level override exists.
     """
-    if app.llm_base_url or app.llm_api_key or app.llm_model:
-        return {
-            "base_url": app.llm_base_url,
-            "api_key": app.llm_api_key,
-            "model": app.llm_model,
-        }
+    def _pick(row) -> Optional[dict]:
+        conn = getattr(row, "llm_connection", None)
+        if conn == "local":
+            if not getattr(row, "llm_base_url", None):
+                return None
+            return {"base_url": row.llm_base_url, "model": row.llm_model}
+        if conn == "cloud":
+            if not getattr(row, "llm_api_key", None):
+                return None
+            return {"api_key": row.llm_api_key, "model": row.llm_model}
+        # Legacy rows without llm_connection: infer from what is populated.
+        if getattr(row, "llm_base_url", None):
+            return {"base_url": row.llm_base_url, "model": row.llm_model}
+        if getattr(row, "llm_api_key", None):
+            return {"api_key": row.llm_api_key, "model": row.llm_model}
+        return None
+
+    pick = _pick(app)
+    if pick:
+        return pick
     try:
         stmt = select(GlobalSetting).where(GlobalSetting.id.is_(True))
         row = (await db.execute(stmt)).scalar_one_or_none()
     except Exception:  # noqa: BLE001
         row = None
-    if row and (row.llm_base_url or row.llm_api_key or row.llm_model):
-        return {
-            "base_url": row.llm_base_url,
-            "api_key": row.llm_api_key,
-            "model": row.llm_model,
-        }
+    if row:
+        return _pick(row)
     return None
 
 _LOOKUP_HINT_RE = re.compile(r"(price|cost|how much|worth|costs|pricing)\b", re.IGNORECASE)

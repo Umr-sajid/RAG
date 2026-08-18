@@ -30,6 +30,7 @@ class AppCreate(BaseModel):
     llm_base_url: Optional[str] = Field(None, max_length=500, description="Per-app LLM base URL override (OpenAI-compatible, e.g. a local LLaMA server)")
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Per-app LLM API key override")
     llm_model: Optional[str] = Field(None, max_length=200, description="Per-app LLM model name override")
+    llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' = API key on the default provider; 'local' = self-hosted base URL. Mutually exclusive.")
     enabled: bool = Field(default=True, description="When off, the app answers no queries/webhooks (fast 403)")
 
 
@@ -50,6 +51,7 @@ class AppUpdate(BaseModel):
     llm_base_url: Optional[str] = Field(None, max_length=500, description="Per-app LLM base URL override; empty string clears the override")
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Per-app LLM API key override; empty string clears the override")
     llm_model: Optional[str] = Field(None, max_length=200, description="Per-app LLM model override; empty string clears the override")
+    llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' or 'local' connection mode")
     enabled: Optional[bool] = Field(None, description="Set False to disable the app (no answers), True to re-enable")
 
 
@@ -71,6 +73,7 @@ class AppResponse(BaseModel):
     llm_base_url: Optional[str] = None
     llm_api_key: Optional[str] = None
     llm_model: Optional[str] = None
+    llm_connection: Optional[str] = None
     enabled: bool = True
     api_key: str
     created_at: datetime
@@ -89,17 +92,20 @@ class GlobalLLMSettings(BaseModel):
     llm_base_url: Optional[str] = Field(None, max_length=500, description="Global LLM base URL (OpenAI-compatible, e.g. a local LLaMA server)")
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Global LLM API key")
     llm_model: Optional[str] = Field(None, max_length=200, description="Global LLM model name")
+    llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' or 'local' connection mode")
 
 
 class GlobalLLMUpdate(BaseModel):
     llm_base_url: Optional[str] = Field(None, max_length=500, description="Global LLM base URL; empty string clears")
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Global LLM API key; empty string clears")
     llm_model: Optional[str] = Field(None, max_length=200, description="Global LLM model; empty string clears")
+    llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' or 'local' connection mode")
 
 
 class LLMTestRequest(BaseModel):
-    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; empty uses the default provider")
-    api_key: str = Field(default="", max_length=255)
+    connection: str = Field(default="cloud", pattern="^(cloud|local)$", description="cloud (API key) or local (self-hosted URL)")
+    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; for cloud mode empty uses the default provider")
+    api_key: str = Field(default="", max_length=255, description="API key; required for cloud mode, empty for local")
     model: str = Field(default="", max_length=200)
 
 
@@ -110,8 +116,9 @@ class LLMTestResult(BaseModel):
 
 
 class LLMModelsRequest(BaseModel):
-    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; empty uses the default provider")
-    api_key: str = Field(default="", max_length=255)
+    connection: str = Field(default="cloud", pattern="^(cloud|local)$", description="cloud (API key) or local (self-hosted URL)")
+    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; for cloud mode empty uses the default provider")
+    api_key: str = Field(default="", max_length=255, description="API key; required for cloud mode, empty for local")
 
 
 class LLMModelsResult(BaseModel):

@@ -144,20 +144,37 @@ async def test_llm_connection(
     base_url: str,
     api_key: str,
     model: str,
+    connection: str = "cloud",
     timeout: float = 12.0,
 ) -> Tuple[bool, str, Optional[int]]:
-    """Probe an OpenAI-compatible LLM endpoint (cloud key or local LLaMA/Ollama).
+    """Probe an OpenAI-compatible LLM endpoint.
 
-    Returns ``(connected, message, latency_ms)``. ``connected`` is True when the
-    endpoint answers a trivial prompt, so a LocalAI-style ``http://localhost:...``
-    URL shows the green "Connected Established" state in the console.
+    ``connection`` selects the credential the caller explicitly provided:
+    - ``"cloud"``: API key against the default provider. ``api_key`` must be
+      non-empty; an empty ``base_url`` uses the env default provider URL.
+    - ``"local"``: a self-hosted URL (LLaMA/Ollama). ``base_url`` must be
+      non-empty; ``api_key`` is ignored (local servers need none).
+
+    Unlike generation, this deliberately does NOT fall back to the server's own
+    env API key when the caller passes an empty key — a console user should only
+    ever test *their own* credentials. Returns ``(connected, message, latency)``.
     """
     settings = get_settings()
+    if connection == "local":
+        if not base_url:
+            return False, "Enter the local server's Base URL first.", None
+        effective_base = base_url
+        effective_key = api_key or ""
+    else:  # cloud
+        if not api_key:
+            return False, "Enter your API key first.", None
+        effective_base = base_url or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL
+        effective_key = api_key
     start = time.perf_counter()
     try:
         client = openai.AsyncOpenAI(
-            api_key=api_key or settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
-            base_url=base_url or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
+            api_key=effective_key,
+            base_url=effective_base,
         )
         response = await asyncio.wait_for(
             client.chat.completions.create(
@@ -180,21 +197,36 @@ async def test_llm_connection(
 async def list_llm_models(
     base_url: str,
     api_key: str,
+    connection: str = "cloud",
     timeout: float = 12.0,
 ) -> Tuple[bool, str, List[str]]:
     """Fetch the list of model IDs exposed by an OpenAI-compatible endpoint.
 
-    Works for cloud providers (OpenAI, Google Gemini OpenAI-compat, OpenRouter)
-    and local servers (Ollama/LLaMA at http://localhost:11434/v1) that expose a
-    ``GET /models`` endpoint. Returns ``(ok, message, models)`` where ``models``
-    is a sorted list of model IDs, empty when the endpoint does not expose a
-    model listing.
+    ``connection`` selects the credential the caller explicitly provided:
+    - ``"cloud"``: API key on the default provider (empty ``base_url`` → env
+      default URL). ``api_key`` must be non-empty.
+    - ``"local"``: self-hosted server (Ollama/LLaMA), ``base_url`` required,
+      ``api_key`` optional.
+
+    Like ``test_llm_connection`` this does NOT fall back to the server's env API
+    key — a console user only ever lists models for *their own* credentials.
+    Returns ``(ok, message, models)``.
     """
     settings = get_settings()
+    if connection == "local":
+        if not base_url:
+            return False, "Enter the local server's Base URL to load models.", []
+        effective_base = base_url
+        effective_key = api_key or ""
+    else:  # cloud
+        if not api_key:
+            return False, "Enter your API key to load models.", []
+        effective_base = base_url or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL
+        effective_key = api_key
     try:
         client = openai.AsyncOpenAI(
-            api_key=api_key or settings.GENERATION_API_KEY or settings.OPENAI_API_KEY,
-            base_url=base_url or settings.GENERATION_BASE_URL or settings.OPENAI_BASE_URL,
+            api_key=effective_key,
+            base_url=effective_base,
         )
         listing = await asyncio.wait_for(client.models.list(), timeout=timeout)
         models = sorted({m.id for m in listing.data})

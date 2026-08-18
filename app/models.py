@@ -56,6 +56,7 @@ class App(Base):
     llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
     llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    llm_connection: Mapped[Optional[str]] = mapped_column(VARCHAR(10), nullable=True, comment="'cloud' (API key) or 'local' (self-hosted URL); mutually exclusive")
     enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -193,6 +194,7 @@ class GlobalSetting(Base):
     llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
     llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    llm_connection: Mapped[Optional[str]] = mapped_column(VARCHAR(10), nullable=True, comment="'cloud' (API key) or 'local' (self-hosted URL); mutually exclusive")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

@@ -292,6 +292,50 @@
   }
   .modal .m-body .chunk .ctag { font-size: 10px; color: var(--muted); margin-bottom: 4px; font-weight: 700; }
 
+  /* ---------- LLM model combobox ---------- */
+  .combo { position: relative; }
+  .combo .combo-input {
+    width: 100%; background: var(--surface2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 34px 8px 10px; font-size: 13px; outline: none;
+    font-family: ui-monospace, monospace; font-size: 12px;
+  }
+  .combo .combo-input:focus { border-color: var(--muted); }
+  .combo .combo-caret {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    font-size: 11px; color: var(--muted); pointer-events: none;
+  }
+  .combo .combo-panel {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.35); overflow: hidden; display: none;
+  }
+  .combo.open .combo-panel { display: block; }
+  .combo .combo-search {
+    width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid var(--border);
+    background: var(--surface2); color: var(--text); padding: 8px 10px; font-size: 12px; outline: none;
+  }
+  .combo .combo-list { max-height: 220px; overflow-y: auto; }
+  .combo .combo-item {
+    padding: 7px 10px; font-size: 12px; font-family: ui-monospace, monospace;
+    cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .combo .combo-item:hover, .combo .combo-item.hl { background: var(--surface2); color: var(--text); }
+  .combo .combo-item.sel { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .combo .combo-empty { padding: 10px; font-size: 12px; color: var(--muted); }
+  .combo .combo-action {
+    width: 100%; text-align: center; padding: 8px; font-size: 11px; font-weight: 600;
+    color: var(--accent); background: var(--surface2); border-top: 1px solid var(--border); cursor: pointer;
+  }
+  .combo .combo-action:hover { background: var(--surface); }
+  .combo .combo-action:disabled { opacity: .45; cursor: not-allowed; }
+  .combo .combo-loading { padding: 10px; font-size: 12px; color: var(--muted); text-align: center; }
+  .combo .combo-btn {
+    position: absolute; right: 22px; top: 50%; transform: translateY(-50%);
+    background: transparent; border: none; color: var(--muted); font-size: 12px; cursor: pointer; padding: 2px 4px;
+  }
+  .combo .combo-btn:hover { color: var(--text); }
+
   /* ---------- toast ---------- */
   .toast {
     position: fixed; bottom: 18px; right: 18px; z-index: 99;
@@ -517,19 +561,19 @@
 
 <!-- AI / LLM API modal -->
 <div class="scrim" id="apiScrim">
-  <div class="modal" style="max-width:620px">
+  <div class="modal" style="max-width:600px">
     <div class="m-head">
       <span class="m-title" id="apiTitle">AI (LLM) API</span>
       <button class="btn sm" id="apiClose">Close</button>
     </div>
-    <div class="m-body" id="apiBody" style="display:flex;flex-direction:column;gap:10px;padding:14px 16px;white-space:normal;overflow-y:auto">
-      <div class="hint" id="apiScopeHint" style="margin:0">Choose who this LLM connection applies to.</div>
+    <div class="m-body" id="apiBody" style="display:flex;flex-direction:column;gap:12px;padding:14px 16px;white-space:normal;overflow-y:auto">
+      <div class="hint" id="apiScopeHint" style="margin:0">Choose who this AI connection applies to.</div>
 
       <div style="display:flex;gap:10px;align-items:flex-end">
         <div style="flex:1;min-width:0">
           <label for="apiScope" style="display:block;margin-bottom:3px">Apply to</label>
           <select id="apiScope" style="width:100%">
-            <option value="global">Same API for ALL apps (global default)</option>
+            <option value="global">Same AI for ALL apps (global default)</option>
             <option value="app">Specific app</option>
           </select>
         </div>
@@ -545,28 +589,35 @@
         <button class="btn sm" id="apiModeLocal" title="A local LLaMA/Ollama server running on your own machine">🖥 Local model (LLaMA)</button>
       </div>
 
-      <div id="apiBaseRow">
-        <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Base URL <span style="color:var(--muted);font-weight:400">(OpenAI-compatible)</span></label>
-        <input type="text" id="apiBaseUrl" spellcheck="false"
-          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      <div id="apiKeyRow" style="display:block">
+        <label for="apiLlmKey" style="display:block;margin-bottom:3px">API Key</label>
+        <input type="password" id="apiLlmKey" spellcheck="false" autocomplete="off" placeholder="sk-…"
+          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
       </div>
 
-      <div id="apiKeyRow">
-        <label for="apiLlmKey" style="display:block;margin-bottom:3px">API Key</label>
-        <input type="password" id="apiLlmKey" spellcheck="false" autocomplete="off"
-          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      <div id="apiBaseRow" style="display:none">
+        <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Base URL</label>
+        <input type="text" id="apiBaseUrl" spellcheck="false" placeholder="http://localhost:11434/v1"
+          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+        <div class="hint" style="margin:3px 0 0">Your local LLaMA/Ollama server, OpenAI-compatible.</div>
       </div>
 
       <div>
-        <label for="apiModel" style="display:block;margin-bottom:3px">Model <span style="color:var(--muted);font-weight:400">(fetched automatically, or type your own)</span></label>
-        <input type="text" id="apiModel" list="apiModelList" spellcheck="false"
-          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
-        <datalist id="apiModelList"></datalist>
+        <label for="apiModel" style="display:block;margin-bottom:3px">Model</label>
+        <div class="combo" id="apiModelCombo">
+          <input type="text" class="combo-input" id="apiModel" list="apiModelList" spellcheck="false" placeholder="Select or type a model…" autocomplete="off">
+          <button class="combo-btn" id="apiModelRefresh" title="Fetch models from this connection">⟳</button>
+          <span class="combo-caret">▾</span>
+          <div class="combo-panel">
+            <input type="search" class="combo-search" id="apiModelFilter" placeholder="Filter models…" autocomplete="off">
+            <div class="combo-list" id="apiModelList"></div>
+            <button class="combo-action" id="apiModelLoad" title="Fetch the model list from this connection">↻ Load models</button>
+          </div>
+        </div>
         <div class="hint" id="apiModelsHint" style="margin:3px 0 0"></div>
       </div>
 
       <div id="apiTestResult"></div>
-      <div class="hint" style="margin:0">Set the key/URL, then save — or test first with the button below.</div>
     </div>
     <div class="m-foot">
       <button class="btn" id="apiTest" title="Probe this endpoint before saving">Test connection</button>
@@ -1225,45 +1276,110 @@ $("btnDeterministic").onclick = () => {
 /* ---------------- AI / LLM API modal ---------------- */
 let _apiAppsCache = [];
 let _apiMode = "cloud"; // "cloud" | "local"
-let _apiFetchTimer = null;
+let _apiModels = [];    // fetched model IDs
+let _apiBusy = false;
 
 const API_LOCAL_DEFAULT = "http://localhost:11434/v1";
 
+/* ----- model combobox ----- */
+function renderModelList() {
+  const filter = $("apiModelFilter").value.toLowerCase();
+  const list = $("apiModelList");
+  const cur = $("apiModel").value.trim();
+  const matches = _apiModels.filter(m => m.toLowerCase().includes(filter));
+  if (_apiBusy) {
+    list.innerHTML = `<div class="combo-loading">Fetching models…</div>`;
+    return;
+  }
+  if (!_apiModels.length) {
+    list.innerHTML = `<div class="combo-empty">No models loaded. Click “Load models” to fetch them for this connection.</div>`;
+    return;
+  }
+  if (!matches.length) {
+    list.innerHTML = `<div class="combo-empty">No models match “${esc(filter)}”.</div>`;
+    return;
+  }
+  list.innerHTML = matches.map(m =>
+    `<div class="combo-item${m === cur ? " sel" : ""}" data-model="${esc(m)}">${esc(m)}</div>`
+  ).join("");
+}
+function openCombo() { $("apiModelCombo").classList.add("open"); $("apiModelFilter").value = ""; renderModelList(); setTimeout(() => $("apiModelFilter").focus(), 0); }
+function closeCombo() { $("apiModelCombo").classList.remove("open"); }
+$("apiModel").addEventListener("click", openCombo);
+$("apiModelFilter").addEventListener("input", renderModelList);
+$("apiModelFilter").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const sel = $("apiModelList").querySelector(".combo-item.sel") || $("apiModelList").querySelector(".combo-item");
+    if (sel) { $("apiModel").value = sel.dataset.model; closeCombo(); }
+  }
+});
+$("apiModelList").addEventListener("mousedown", (e) => {
+  const item = e.target.closest(".combo-item");
+  if (item) { $("apiModel").value = item.dataset.model; closeCombo(); }
+});
+document.addEventListener("click", (e) => {
+  if (!$("apiModelCombo").contains(e.target)) closeCombo();
+});
+
+async function fetchApiModels(showResult = true) {
+  const base = $("apiBaseUrl").value.trim();
+  const key = $("apiLlmKey").value.trim();
+  const hint = $("apiModelsHint");
+  if (_apiMode === "cloud") {
+    if (!key) { if (showResult) hint.innerHTML = `<span style="color:var(--muted)">Enter your API key, then load models.</span>`; return; }
+  } else {
+    if (!base) { if (showResult) hint.innerHTML = `<span style="color:var(--muted)">Enter the local Base URL, then load models.</span>`; return; }
+  }
+  _apiBusy = true;
+  renderModelList();
+  if (showResult) hint.innerHTML = "Fetching models…";
+  try {
+    const r = await api("/apps/llm-models", { method: "POST", body: JSON.stringify({ connection: _apiMode, base_url: base, api_key: key }) });
+    _apiModels = r.ok ? (r.models || []) : [];
+    if (r.ok && _apiModels.length && !$("apiModel").value.trim()) $("apiModel").value = _apiModels[0];
+    hint.innerHTML = r.ok
+      ? `<span style="color:var(--ok)">● ${esc(r.message)}</span>`
+      : `<span style="color:var(--err)">● ${esc(r.message)}</span>`;
+  } catch (e) {
+    _apiModels = [];
+    hint.innerHTML = `<span style="color:var(--err)">● ${esc(e.message)}</span>`;
+  }
+  _apiBusy = false;
+  renderModelList();
+}
+$("apiModelLoad").onclick = () => fetchApiModels(true);
+$("apiModelRefresh").onclick = () => fetchApiModels(true);
+
+/* ----- mode toggle (cloud = key only, local = URL only, mutually exclusive) ----- */
 function setApiMode(mode) {
   _apiMode = mode;
-  const cloud = $("apiModeCloud"), local = $("apiModeLocal");
-  cloud.classList.toggle("primary", mode === "cloud");
-  local.classList.toggle("primary", mode === "local");
-  $("apiBaseRow").style.display = mode === "local" ? "" : "none";
+  $("apiModeCloud").classList.toggle("primary", mode === "cloud");
+  $("apiModeLocal").classList.toggle("primary", mode === "local");
   $("apiKeyRow").style.display = mode === "cloud" ? "" : "none";
-  if (mode === "local") {
-    $("apiLlmKey").value = "";
-    const base = $("apiBaseUrl");
-    if (!base.value || base.value === API_LOCAL_DEFAULT) base.value = API_LOCAL_DEFAULT;
-  }
+  $("apiBaseRow").style.display = mode === "local" ? "" : "none";
   if (mode === "cloud") {
-    // Cloud = an API key for the default provider (env default base URL).
-    // Drop any leftover local URL from a previous local-mode edit, but keep a
-    // saved cloud base (e.g. OpenRouter) so it still works when hidden.
-    const base = $("apiBaseUrl");
-    if (isLocalBase(base.value)) base.value = "";
+    $("apiBaseUrl").value = "";
+    $("apiModelsHint").innerHTML = "";
+    renderModelList();
+  } else {
+    $("apiLlmKey").value = "";
+    $("apiModelsHint").innerHTML = "";
+    const b = $("apiBaseUrl");
+    if (!b.value) b.value = API_LOCAL_DEFAULT;
+    renderModelList();
   }
 }
-
-function isLocalBase(u) {
-  const s = String(u || "").toLowerCase();
-  return s.startsWith("http://") || s.includes("localhost") || s.includes("127.0.0.1") || s.includes("0.0.0.0") || s.includes(":11434");
-}
+$("apiModeCloud").onclick = () => setApiMode("cloud");
+$("apiModeLocal").onclick = () => setApiMode("local");
 
 function openApiModal() {
-  const sc = $("apiScrim");
   $("apiAppRow").style.display = "none";
   $("apiTestResult").innerHTML = "";
   $("apiSave").disabled = false;
-  sc.classList.add("open");
+  $("apiScrim").classList.add("open");
   refreshApiModalScope();
 }
-function closeApiModal() { $("apiScrim").classList.remove("open"); }
+function closeApiModal() { $("apiScrim").classList.remove("open"); closeCombo(); }
 
 async function refreshApiModalScope() {
   const sel = $("apiAppSel");
@@ -1277,35 +1393,20 @@ async function refreshApiModalScope() {
   } catch (e) { toast("API modal: " + e.message); }
 }
 
-async function fetchApiModels(showResult = true) {
-  const base = $("apiBaseUrl").value.trim();
-  if (!base && _apiMode === "local") { if (showResult) $("apiModelsHint").innerHTML = "Enter a Base URL first, then models load here."; return; }
-  const key = $("apiLlmKey").value.trim();
-  const dl = $("apiModelList"), hint = $("apiModelsHint");
-  if (showResult) { hint.innerHTML = "Fetching models…"; }
-  try {
-    const r = await api("/apps/llm-models", { method: "POST", body: JSON.stringify({ base_url: base, api_key: key }) });
-    dl.innerHTML = (r.models || []).map(m => `<option value="${esc(m)}"></option>`).join("");
-    const cur = $("apiModel").value.trim();
-    if (r.ok && r.models.length && !cur) $("apiModel").value = r.models[0];
-    hint.innerHTML = r.ok
-      ? `<span style="color:var(--ok)">● ${esc(r.message)}</span>`
-      : `<span style="color:var(--err)">● ${esc(r.message)}</span>`;
-  } catch (e) { hint.innerHTML = `<span style="color:var(--err)">● ${esc(e.message)}</span>`; }
-}
-
 async function loadApiFields() {
   const scope = $("apiScope").value;
   $("apiAppRow").style.display = scope === "app" ? "" : "none";
   $("apiTestResult").innerHTML = "";
   $("apiModelsHint").innerHTML = "";
+  _apiModels = [];
+  $("apiModel").value = "";
+  renderModelList();
   const base = $("apiBaseUrl"), key = $("apiLlmKey"), model = $("apiModel");
+  let conn = null, savedBase = "", savedKey = "", savedModel = "";
   if (scope === "global") {
     try {
       const g = await api("/apps/llm-settings");
-      base.value = g.llm_base_url || "";
-      key.value = g.llm_api_key || "";
-      model.value = g.llm_model || "";
+      conn = g.llm_connection; savedBase = g.llm_base_url || ""; savedKey = g.llm_api_key || ""; savedModel = g.llm_model || "";
       $("apiTitle").textContent = "AI (LLM) API";
     } catch (e) { toast("Load global API: " + e.message); }
   } else {
@@ -1313,28 +1414,20 @@ async function loadApiFields() {
     if (!aid) { base.value = key.value = model.value = ""; return; }
     try {
       const a = await api("/apps/" + aid);
-      base.value = a.llm_base_url || "";
-      key.value = a.llm_api_key || "";
-      model.value = a.llm_model || "";
+      conn = a.llm_connection; savedBase = a.llm_base_url || ""; savedKey = a.llm_api_key || ""; savedModel = a.llm_model || "";
       $("apiTitle").textContent = "AI (LLM) API — " + a.name;
     } catch (e) { toast("Load app API: " + e.message); }
   }
-  const isLocal = isLocalBase(base.value);
-  setApiMode(isLocal ? "local" : "cloud");
-  fetchApiModels(false);
+  // Determine mode: stored connection, else infer (base URL present → local).
+  const mode = conn === "local" ? "local" : conn === "cloud" ? "cloud" : savedBase ? "local" : "cloud";
+  setApiMode(mode);
+  base.value = savedBase;
+  key.value = savedKey;
+  model.value = savedModel;
+  // Never auto-fetch: the user must explicitly load models for this connection.
 }
 $("apiScope").onchange = loadApiFields;
 $("apiAppSel").onchange = loadApiFields;
-$("apiModeCloud").onclick = () => setApiMode("cloud");
-$("apiModeLocal").onclick = () => setApiMode("local");
-$("apiBaseUrl").oninput = () => {
-  if (_apiFetchTimer) clearTimeout(_apiFetchTimer);
-  _apiFetchTimer = setTimeout(() => fetchApiModels(true), 700);
-};
-$("apiLlmKey").oninput = () => {
-  if (_apiFetchTimer) clearTimeout(_apiFetchTimer);
-  _apiFetchTimer = setTimeout(() => fetchApiModels(true), 700);
-};
 
 $("apiClose").onclick = closeApiModal;
 $("apiScrim").addEventListener("click", (e) => { if (e.target === $("apiScrim")) closeApiModal(); });
@@ -1345,11 +1438,12 @@ $("apiTest").onclick = async () => {
   const base = $("apiBaseUrl").value.trim();
   const key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
-  if (!base && _apiMode === "local") { toast("Enter a Base URL first"); return; }
+  if (_apiMode === "cloud" && !key) { toast("Enter your API key first"); return; }
+  if (_apiMode === "local" && !base) { toast("Enter the local Base URL first"); return; }
   btn.disabled = true; btn.textContent = "Testing…";
-  box.innerHTML = `<div class="hint">Probing ${esc(base || "default provider")}…</div>`;
+  box.innerHTML = `<div class="hint">Probing ${esc(_apiMode === "cloud" ? (base || "default provider") : base)}…</div>`;
   try {
-    const t = await api("/apps/llm-test", { method: "POST", body: JSON.stringify({ base_url: base, api_key: key, model }) });
+    const t = await api("/apps/llm-test", { method: "POST", body: JSON.stringify({ connection: _apiMode, base_url: base, api_key: key, model }) });
     box.innerHTML = t.connected
       ? `<div style="color:var(--ok);font-weight:700">● Connected Established${t.latency_ms ? ` (${t.latency_ms} ms)` : ""}</div><div class="hint">${esc(t.message)}</div>`
       : `<div style="color:var(--err);font-weight:700">● Connection failed</div><div class="hint">${esc(t.message)}</div>`;
@@ -1361,22 +1455,23 @@ $("apiTest").onclick = async () => {
 
 $("apiSave").onclick = async () => {
   const scope = $("apiScope").value;
-  const base = $("apiBaseUrl").value.trim();
+  let base = $("apiBaseUrl").value.trim();
   let key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
-  if (_apiMode === "local") key = "";       // local LLaMA = no key needed
+  const connection = _apiMode; // mutually exclusive: cloud → base cleared, local → key cleared
   const btn = $("apiSave");
   btn.disabled = true; btn.textContent = "Saving…";
   try {
+    const payload = { llm_connection: connection, llm_model: model, llm_base_url: base, llm_api_key: key };
     if (scope === "global") {
-      await api("/apps/llm-settings", { method: "PUT", body: JSON.stringify({ llm_base_url: base, llm_api_key: key, llm_model: model }) });
-      toast("Global API saved — applies to all apps", "ok");
+      await api("/apps/llm-settings", { method: "PUT", body: JSON.stringify(payload) });
+      toast(connection === "cloud" ? "Global AI saved — cloud API key for all apps" : "Global AI saved — local model for all apps", "ok");
     } else {
       const aid = $("apiAppSel").value;
       if (!aid) { toast("Select a specific app first"); btn.disabled = false; btn.textContent = "Save"; return; }
-      const a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify({ llm_base_url: base, llm_api_key: key, llm_model: model }) });
+      const a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify(payload) });
       state._appDetail = a;
-      toast("API saved for app '" + a.name + "'", "ok");
+      toast("AI saved for app '" + a.name + "'", "ok");
     }
     closeApiModal();
   } catch (e) { toast("Save failed: " + e.message); }

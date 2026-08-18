@@ -114,6 +114,9 @@ async def lifespan(app: FastAPI):
             await conn.execute(text(
                 "ALTER TABLE apps ADD COLUMN IF NOT EXISTS llm_model VARCHAR(200)"
             ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS llm_connection VARCHAR(10)"
+            ))
         logger.info("apps llm override columns ready.")
     except Exception as e:
         logger.warning("Could not ensure apps llm override columns: %s", e)
@@ -127,11 +130,15 @@ async def lifespan(app: FastAPI):
                     llm_base_url VARCHAR(500),
                     llm_api_key VARCHAR(255),
                     llm_model   VARCHAR(200),
+                    llm_connection VARCHAR(10),
                     updated_at  TIMESTAMPTZ DEFAULT now()
                 )
             """))
             await conn.execute(text(
                 "INSERT INTO global_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE global_settings ADD COLUMN IF NOT EXISTS llm_connection VARCHAR(10)"
             ))
         logger.info("global_settings table ready.")
     except Exception as e:

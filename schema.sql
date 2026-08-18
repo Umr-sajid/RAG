@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS apps (
     llm_base_url     VARCHAR(500),
     llm_api_key      VARCHAR(255),
     llm_model        VARCHAR(200),
+    llm_connection   VARCHAR(10),
     enabled          BOOLEAN DEFAULT true,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS global_settings (
     llm_base_url    VARCHAR(500),
     llm_api_key     VARCHAR(255),
     llm_model       VARCHAR(200),
+    llm_connection  VARCHAR(10),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
 

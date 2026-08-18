@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.1.0 — AI connection overhaul: exclusive cloud/local modes, modern model picker (2026-08-18)
+
+### Fixed
+- **Phantom model fetch (51 models with no key)**: the modal auto-fetched models on open and the backend silently fell back to the server's own env API key, so models appeared before any credential was entered. Now models are only fetched on an explicit **Load models** / **⟳** action, and the backend refuses (`Enter your API key`) when no credential is supplied — the server's env key is never used for console tests/lists.
+- **Model dropdown was a native `<datalist>`** (buggy, unstyled). Replaced with a proper **combobox**: search/filter box, scrollable list, keyboard Enter-to-select, click-to-pick, empty/loading states, and a refresh button.
+
+### New
+- **Exclusive connection modes**: every app (and the global default) now stores an `llm_connection` column — `cloud` (API key on the default provider) or `local` (self-hosted LLaMA/Ollama URL). The two are **mutually exclusive**:
+  - Saving `cloud` clears the Base URL (key only).
+  - Saving `local` clears the API key (URL only).
+  - Enforced on save (backend) and on resolution (query path).
+- **Cloud mode = API key only.** The Base URL field is hidden — an empty URL means the built-in default provider. Enter the key, load models, pick one.
+- **Local mode = Base URL only.** The API key field is hidden; the URL defaults to `http://localhost:11434/v1`.
+- `llm-test` / `llm-models` now take a `connection` field (`cloud` | `local`) and require the right credential for that mode.
+- Query resolution (`_resolve_llm_config`) honors `llm_connection` with a legacy fallback for rows saved before the column existed.
+
+### Verified
+- Cloud: no key → refused; with key → 51 Gemini models; OpenRouter URL+key → 412 models.
+- Save cloud → base cleared; save local → key cleared (app + global).
+- Per-app local override beats global cloud; clearing the override falls back to global.
+- Query answers through cloud config; cleaned up after test.
+
 ## v1.0.2 — API modal: cloud mode is key-only, Base URL is local-only (2026-08-18)
 
 ### Changed

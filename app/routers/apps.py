@@ -29,6 +29,21 @@ from app.services.generation import list_llm_models, test_llm_connection
 router = APIRouter(prefix="/apps", tags=["Multi-Tenant Apps"])
 
 
+def _enforce_llm_exclusivity(obj):
+    """Make cloud/local mutually exclusive on a row.
+
+    - ``llm_connection == 'cloud'`` → a cloud API key on the default provider;
+      the Base URL is cleared (empty = default provider).
+    - ``llm_connection == 'local'`` → a self-hosted Base URL; the API key is
+      cleared (local LLaMA/Ollama need none).
+    """
+    conn = getattr(obj, "llm_connection", None)
+    if conn == "cloud":
+        obj.llm_base_url = None
+    elif conn == "local":
+        obj.llm_api_key = None
+
+
 @router.post("", response_model=AppCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
     """Create a new tenant application and generate a unique API key."""
@@ -87,6 +102,7 @@ async def get_global_llm_settings(db: AsyncSession = Depends(get_db)):
         llm_base_url=row.llm_base_url,
         llm_api_key=row.llm_api_key,
         llm_model=row.llm_model,
+        llm_connection=row.llm_connection,
     )
 
 
@@ -95,7 +111,11 @@ async def update_global_llm_settings(
     payload: GlobalLLMUpdate,
     db: AsyncSession = Depends(get_db),
 ):
-    """Update the global LLM connection. Empty strings clear that field."""
+    """Update the global LLM connection. Empty strings clear that field.
+
+    Enforces mutual exclusivity: ``cloud`` clears the Base URL (default
+    provider), ``local`` clears the API key.
+    """
     stmt = select(GlobalSetting).where(GlobalSetting.id == True)  # noqa: E712
     row = (await db.execute(stmt)).scalar_one_or_none()
     if not row:
@@ -106,12 +126,15 @@ async def update_global_llm_settings(
     for key, value in update_data.items():
         setattr(row, key, (value or None) if isinstance(value, str) else value)
 
+    _enforce_llm_exclusivity(row)
+
     await db.commit()
     await db.refresh(row)
     return GlobalLLMSettings(
         llm_base_url=row.llm_base_url,
         llm_api_key=row.llm_api_key,
         llm_model=row.llm_model,
+        llm_connection=row.llm_connection,
     )
 
 
@@ -119,11 +142,12 @@ async def update_global_llm_settings(
 async def test_llm(payload: LLMTestRequest):
     """Probe an OpenAI-compatible LLM endpoint (cloud key or local LLaMA).
 
-    Returns connected=True with a green "Connected Established" state when the
-    endpoint answers, so a LocalAI-style local URL can be validated before save.
+    The ``connection`` field selects which credential is required: ``cloud``
+    needs the API key (Base URL defaults to the built-in provider), ``local``
+    needs the Base URL. Never uses the server's own env key for the test.
     """
     connected, message, latency = await test_llm_connection(
-        payload.base_url, payload.api_key, payload.model
+        payload.base_url, payload.api_key, payload.model, payload.connection
     )
     return LLMTestResult(connected=connected, message=message, latency_ms=latency)
 
@@ -132,10 +156,12 @@ async def test_llm(payload: LLMTestRequest):
 async def list_models(payload: LLMModelsRequest):
     """Fetch available model IDs from an OpenAI-compatible endpoint.
 
-    Used by the console API modal to auto-populate the model dropdown once the
-    base URL / API key is entered — supports cloud providers and local LLaMA.
+    ``connection`` selects the credential required (cloud = API key, local =
+    Base URL). Used by the console API modal to populate the model dropdown.
     """
-    ok, message, models = await list_llm_models(payload.base_url, payload.api_key)
+    ok, message, models = await list_llm_models(
+        payload.base_url, payload.api_key, payload.connection
+    )
     return LLMModelsResult(ok=ok, message=message, models=models)
 
 
@@ -184,6 +210,8 @@ async def update_app(
 
     for key, value in update_data.items():
         setattr(app, key, value)
+
+    _enforce_llm_exclusivity(app)
 
     await db.commit()
     await db.refresh(app)
