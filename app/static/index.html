@@ -545,7 +545,7 @@
         <button class="btn sm" id="apiModeLocal" title="A local LLaMA/Ollama server running on your own machine">🖥 Local model (LLaMA)</button>
       </div>
 
-      <div>
+      <div id="apiBaseRow">
         <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Base URL <span style="color:var(--muted);font-weight:400">(OpenAI-compatible)</span></label>
         <input type="text" id="apiBaseUrl" spellcheck="false"
           style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
@@ -1234,13 +1234,25 @@ function setApiMode(mode) {
   const cloud = $("apiModeCloud"), local = $("apiModeLocal");
   cloud.classList.toggle("primary", mode === "cloud");
   local.classList.toggle("primary", mode === "local");
-  const keyRow = $("apiKeyRow");
-  keyRow.style.display = mode === "cloud" ? "" : "none";
+  $("apiBaseRow").style.display = mode === "local" ? "" : "none";
+  $("apiKeyRow").style.display = mode === "cloud" ? "" : "none";
   if (mode === "local") {
     $("apiLlmKey").value = "";
     const base = $("apiBaseUrl");
     if (!base.value || base.value === API_LOCAL_DEFAULT) base.value = API_LOCAL_DEFAULT;
   }
+  if (mode === "cloud") {
+    // Cloud = an API key for the default provider (env default base URL).
+    // Drop any leftover local URL from a previous local-mode edit, but keep a
+    // saved cloud base (e.g. OpenRouter) so it still works when hidden.
+    const base = $("apiBaseUrl");
+    if (isLocalBase(base.value)) base.value = "";
+  }
+}
+
+function isLocalBase(u) {
+  const s = String(u || "").toLowerCase();
+  return s.startsWith("http://") || s.includes("localhost") || s.includes("127.0.0.1") || s.includes("0.0.0.0") || s.includes(":11434");
 }
 
 function openApiModal() {
@@ -1267,7 +1279,7 @@ async function refreshApiModalScope() {
 
 async function fetchApiModels(showResult = true) {
   const base = $("apiBaseUrl").value.trim();
-  if (!base) { if (showResult) $("apiModelsHint").innerHTML = "Enter a Base URL first, then models load here."; return; }
+  if (!base && _apiMode === "local") { if (showResult) $("apiModelsHint").innerHTML = "Enter a Base URL first, then models load here."; return; }
   const key = $("apiLlmKey").value.trim();
   const dl = $("apiModelList"), hint = $("apiModelsHint");
   if (showResult) { hint.innerHTML = "Fetching models…"; }
@@ -1307,7 +1319,7 @@ async function loadApiFields() {
       $("apiTitle").textContent = "AI (LLM) API — " + a.name;
     } catch (e) { toast("Load app API: " + e.message); }
   }
-  const isLocal = /^http:\/\//i.test(base.value) || base.value.includes("localhost") || base.value.includes("127.0.0.1") || base.value.includes("0.0.0.0");
+  const isLocal = isLocalBase(base.value);
   setApiMode(isLocal ? "local" : "cloud");
   fetchApiModels(false);
 }
@@ -1333,9 +1345,9 @@ $("apiTest").onclick = async () => {
   const base = $("apiBaseUrl").value.trim();
   const key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
-  if (!base) { toast("Enter a Base URL first"); return; }
+  if (!base && _apiMode === "local") { toast("Enter a Base URL first"); return; }
   btn.disabled = true; btn.textContent = "Testing…";
-  box.innerHTML = `<div class="hint">Probing ${esc(base)}…</div>`;
+  box.innerHTML = `<div class="hint">Probing ${esc(base || "default provider")}…</div>`;
   try {
     const t = await api("/apps/llm-test", { method: "POST", body: JSON.stringify({ base_url: base, api_key: key, model }) });
     box.innerHTML = t.connected
@@ -1350,8 +1362,9 @@ $("apiTest").onclick = async () => {
 $("apiSave").onclick = async () => {
   const scope = $("apiScope").value;
   const base = $("apiBaseUrl").value.trim();
-  const key = $("apiLlmKey").value.trim();
+  let key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
+  if (_apiMode === "local") key = "";       // local LLaMA = no key needed
   const btn = $("apiSave");
   btn.disabled = true; btn.textContent = "Saving…";
   try {

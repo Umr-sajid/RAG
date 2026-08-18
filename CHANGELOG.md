@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.2 — API modal: cloud mode is key-only, Base URL is local-only (2026-08-18)
+
+### Changed
+- **Cloud API key mode is now API-key only.** The Base URL field is hidden in cloud mode — an empty Base URL means "use the built-in default provider" (the env-configured one, e.g. Gemini). The API key alone is enough to test, fetch models, and save.
+- **Local model (LLaMA) mode is Base-URL only.** The API key field stays hidden (local servers need none) and the Base URL defaults to `http://localhost:11434/v1`.
+- The backend `LLMTestRequest` / `LLMModelsRequest` no longer require a Base URL — empty falls back to the default provider, so cloud "just the key" works for both testing and the auto model-fetch.
+- Switching cloud→local clears a leftover local URL; switching local→cloud drops a stale localhost URL but keeps a saved cloud base (e.g. OpenRouter) hidden.
+
 ## v1.0.1 — API modal: model autofetch, cloud/local toggle, connection-test fix (2026-08-18)
 
 ### Fixed

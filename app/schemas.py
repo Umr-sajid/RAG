@@ -98,7 +98,7 @@ class GlobalLLMUpdate(BaseModel):
 
 
 class LLMTestRequest(BaseModel):
-    base_url: str = Field(..., min_length=1, max_length=500)
+    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; empty uses the default provider")
     api_key: str = Field(default="", max_length=255)
     model: str = Field(default="", max_length=200)
 
@@ -110,7 +110,7 @@ class LLMTestResult(BaseModel):
 
 
 class LLMModelsRequest(BaseModel):
-    base_url: str = Field(..., min_length=1, max_length=500)
+    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; empty uses the default provider")
     api_key: str = Field(default="", max_length=255)
 
 
