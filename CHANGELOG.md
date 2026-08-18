@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.2 — One Fast-answer toggle + visible token usage (2026-08-18)
+
+### Fixed
+- **Two "fast answer" toggles conflicted**: a per-question button in the chat header and the per-app toggle in the sidebar both set the deterministic fast-path, so flipping one didn't visibly change anything (they could fight each other). The chat-header button is removed; the sidebar **Answer mode** toggle is now the single control (app-level `deterministic_enabled`, saved to the app).
+- **No way to tell pre-made from real AI answers (token-leak confusion)**: the chat now shows a token badge on every answer — `AI · N tokens` when the LLM was actually called, or `pre-made · 0 tokens` (highlighted) when a hardcoded fast-path answered. Flipping Fast OFF and asking "hi" now demonstrably consumes tokens (~1.8k in) and takes seconds; Fast ON returns the instant 0-token greeting.
+
+### Verified
+- Fast ON ("hi") → pre-made greeting, 0 tokens, ~0.15s.
+- Fast OFF ("hi") → LLM-generated reply, 1865/29 tokens, ~8.6s.
+- Toggle persists via the sidebar and is honored by the query path (`deterministic_enabled`).
+
 ## v1.1.1 — Fix mysterious generation failures + real on-screen errors (2026-08-18)
 
 ### Fixed
