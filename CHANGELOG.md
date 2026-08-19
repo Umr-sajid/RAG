@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.5.2 — Per-user conversation isolation (session_id) (2026-08-19)
+
+### Fixed
+- **Cross-user data leak in conversation memory**: memory and the `messages`
+  table were keyed only by app, so every person talking to an app (website
+  visitors, WhatsApp senders, API clients) shared the same last-10-question
+  history — e.g. "my name is bilal" from site 1 was answered on site 2's chat.
+  Conversation threads are now isolated per **`session_id`**:
+  - `QueryRequest` accepts an optional `session_id` (thread UUID, ≤128 chars).
+  - `messages.session_id` column + `(app_id, session_id, id)` index added
+    idempotently at startup; legacy rows stay visible in the console but are
+    never fed into any session's memory.
+  - `_load_conversation_history` is scoped to `(app_id, session_id)`; message
+    writes tag the session.
+  - Webhooks auto-derive a stable thread: WhatsApp/Telegram sender phone or
+    `chat_id` → `wa:<phone>` / `chat:<id>`; website widgets can send an explicit
+    `session_id` per visitor.
+  - **No `session_id` = stateless**: the request is answered with no memory and
+    can never read another person's history.
+- Conversation endpoints accept an optional `session` filter to inspect/clear a
+  single thread.
+
+### Verified
+- Session A "my name is bilal" → A follow-up "what is my name?" → "Your name is
+  bilal." Session B (same app) "what is my name?" → "cannot be determined".
+  Stateless request → "cannot be determined".
+- WhatsApp sender 1 "my name is karim" → sender 1 remembers; sender 2 does not.
+- Eval suite: 4/4 PASS (no regression).
+
 ## v1.5.1 — Conversation memory + fast answers (2026-08-19)
 
 ### New

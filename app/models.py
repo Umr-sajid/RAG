@@ -159,6 +159,10 @@ class Message(Base):
 
     Each app has its own conversation; a message records the retrieved sources
     (the actual data pulled for that query) so per-app chat + provenance is kept.
+
+    ``session_id`` isolates conversation memory per end-user/thread (website
+    visitor, WhatsApp sender, …). A NULL value marks legacy or stateless
+    messages that are never fed into any session's memory.
     """
 
     __tablename__ = "messages"
@@ -171,6 +175,7 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sources: Mapped[Any] = mapped_column(JSONB, default=list)
     meta: Mapped[Any] = mapped_column(JSONB, default=dict)
+    session_id: Mapped[Optional[str]] = mapped_column(VARCHAR(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

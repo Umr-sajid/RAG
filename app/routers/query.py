@@ -176,18 +176,25 @@ CONVERSATION_HISTORY_MAX_TOKENS = 2000
 async def _load_conversation_history(
     db: AsyncSession,
     app_id: UUID,
+    session_id: Optional[str] = None,
     pairs: int = CONVERSATION_HISTORY_PAIRS,
     max_tokens: int = CONVERSATION_HISTORY_MAX_TOKENS,
 ) -> str:
     """Return the last ``pairs`` customer-question + AI-answer exchanges.
 
+    Memory is isolated per ``session_id`` (thread): each end-user's conversation
+    is only ever fed its own history. Requests without a session_id are answered
+    statelessly — they never read (or mix) another person's messages.
+
     The current query is stored only AFTER it is answered, so at generation time
     this is always the *previous* conversation. Oldest entries are dropped first
     when the block exceeds ``max_tokens`` so the freshest context always fits.
     """
+    if not session_id:
+        return ""
     res = await db.execute(
         select(Message.content, Message.role)
-        .where(Message.app_id == app_id)
+        .where(Message.app_id == app_id, Message.session_id == session_id)
         .order_by(Message.id.desc())
         .limit(pairs * 2)
     )
@@ -383,12 +390,13 @@ async def run_query(
                 retrieved_chunk_ids=[s["chunk_id"] for s in cached_payload.get("sources", [])],
             )
             db.add(log_entry)
-            db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
+            db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], session_id=request.session_id, meta={"mode": effective_mode}))
             db.add(Message(
                 app_id=app.id,
                 role="bot",
                 content=cached_payload.get("answer", ""),
                 sources=cached_payload.get("sources", []),
+                session_id=request.session_id,
                 meta={"cache_hit": True},
             ))
             await db.commit()
@@ -398,8 +406,9 @@ async def run_query(
 
     # Conversation memory: always feed the last few exchanges to the LLM so it
     # remembers what is going on in the chat (fresh questions get fresh context;
-    # cached hits above return early and don't need it).
-    history = await _load_conversation_history(db, app.id)
+    # cached hits above return early and don't need it). Scoped to the caller's
+    # session_id — no session_id means a stateless, memory-free request.
+    history = await _load_conversation_history(db, app.id, request.session_id)
 
     # 1b. Pure greeting/smalltalk short-circuit — AI-generated warm reply, no
     #     search/embedding needed (the cache read above already applied).
@@ -646,8 +655,8 @@ async def run_query(
         retrieved_chunk_ids=[str(s.chunk_id) for s in sources],
     )
     db.add(log_entry)
-    db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], meta={"mode": effective_mode}))
-    db.add(Message(app_id=app.id, role="bot", content=answer, sources=_sources_json(sources), meta={"tokens_in": tokens_in, "tokens_out": tokens_out}))
+    db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], session_id=request.session_id, meta={"mode": effective_mode}))
+    db.add(Message(app_id=app.id, role="bot", content=answer, sources=_sources_json(sources), session_id=request.session_id, meta={"tokens_in": tokens_in, "tokens_out": tokens_out}))
     await db.commit()
 
     return response_obj

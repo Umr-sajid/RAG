@@ -5,6 +5,7 @@ it does not also require the tenant's runtime API key.
 """
 
 import logging
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -34,6 +35,12 @@ async def _get_app_or_404(app_id: UUID, db: AsyncSession) -> App:
 async def get_conversation(
     app_id: UUID,
     limit: int = Query(default=50, ge=1, le=200, description="Most recent messages to return"),
+    session: Optional[str] = Query(
+        default=None,
+        max_length=128,
+        description="Optional conversation thread ID. When provided, only that "
+        "end-user's thread is returned; otherwise the whole app conversation.",
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """Return this app's own conversation history (newest limited to `limit`)."""
@@ -44,6 +51,8 @@ async def get_conversation(
         .order_by(Message.id.desc())
         .limit(limit)
     )
+    if session is not None:
+        stmt = stmt.where(Message.session_id == session)
     rows = (await db.execute(stmt)).scalars().all()
     rows = list(reversed(rows))  # oldest -> newest
 
@@ -56,10 +65,19 @@ async def get_conversation(
 @router.delete("/{app_id}/conversation", status_code=status.HTTP_204_NO_CONTENT)
 async def clear_conversation(
     app_id: UUID,
+    session: Optional[str] = Query(
+        default=None,
+        max_length=128,
+        description="Optional conversation thread ID. When provided, only that "
+        "end-user's thread is cleared; otherwise the whole app conversation.",
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete THIS app's conversation history (data stays inside the app)."""
     await _get_app_or_404(app_id, db)
-    await db.execute(delete(Message).where(Message.app_id == app_id))
+    stmt = delete(Message).where(Message.app_id == app_id)
+    if session is not None:
+        stmt = stmt.where(Message.session_id == session)
+    await db.execute(stmt)
     await db.commit()
     return None

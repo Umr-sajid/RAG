@@ -50,7 +50,13 @@ async def lifespan(app: FastAPI):
                 )
             """))
             await conn.execute(text(
+                "ALTER TABLE messages ADD COLUMN IF NOT EXISTS session_id VARCHAR(128)"
+            ))
+            await conn.execute(text(
                 "CREATE INDEX IF NOT EXISTS idx_messages_app_created ON messages(app_id, id)"
+            ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(app_id, session_id, id)"
             ))
         logger.info("messages table ready.")
     except Exception as e:
@@ -172,7 +178,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Centralized Multi-Tenant RAG Microservice",
     description="Multi-Tenant Hybrid RAG + Agentic RAG Microservice optimized for low-resource ARM deployment.",
-    version="1.5.1",
+    version="1.5.2",
     lifespan=lifespan,
     # Disable auto docs so schemas/endpoints are not publicly enumerable.
     docs_url=None,

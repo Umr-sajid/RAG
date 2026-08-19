@@ -14,6 +14,10 @@ Two routes:
     LLM, usage logging, conversation storage all included), and replies with
     ``{"reply": ..., "cached": ..., "usage": {...}}``.
 
+Conversation memory is isolated per end-user: the sender's identity (WhatsApp
+phone number, ``chat_id``, or an explicit ``session_id`` the widget sends per
+visitor) becomes the thread ID, so each person only ever sees their own history.
+
 Guarded by a simple Redis rate limit so a public endpoint can't be hammered.
 """
 
@@ -22,6 +26,7 @@ from typing import Optional
 from uuid import UUID
 
 import hmac
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
 from redis.asyncio import Redis
@@ -109,6 +114,54 @@ def _extract_message(payload: dict) -> Optional[str]:
     return None
 
 
+def _clean_session(sid: str) -> Optional[str]:
+    """Sanitize a derived/passed thread ID to the QueryRequest charset."""
+    if not isinstance(sid, str) or not sid.strip():
+        return None
+    cleaned = re.sub(r"[^A-Za-z0-9._:\-+]", "", sid.strip())[:128]
+    return cleaned or None
+
+
+def _extract_session(payload: dict) -> Optional[str]:
+    """Derive a stable conversation-thread ID from the inbound payload.
+
+    Precedence:
+    1. An explicit ``session_id`` field (website widgets send a per-visitor UUID).
+    2. WhatsApp/Telegram sender identifiers (``from`` phone / ``chat_id``) so
+       every end-user gets their own isolated memory thread.
+
+    Returns None for payloads that carry no identity — such requests are
+    answered statelessly and never share another user's conversation memory.
+    """
+    if not isinstance(payload, dict):
+        return None
+    sid = payload.get("session_id")
+    if isinstance(sid, str) and sid.strip():
+        cleaned = _clean_session(sid)
+        if cleaned:
+            return cleaned
+    # WhatsApp Cloud API: sender phone number
+    try:
+        for entry in payload.get("entry", []) or []:
+            for change in entry.get("changes", []) or []:
+                value = change.get("value") or {}
+                for msg in value.get("messages", []) or []:
+                    sender = msg.get("from")
+                    if isinstance(sender, str) and sender.strip():
+                        return _clean_session(f"wa:{sender.strip()}")
+    except Exception:  # noqa: BLE001
+        pass
+    # Telegram-style: chat_id
+    chat = payload.get("chat_id")
+    if isinstance(chat, (str, int)):
+        return _clean_session(f"chat:{chat}")
+    # Generic: explicit top-level "from"
+    sender = payload.get("from")
+    if isinstance(sender, str) and sender.strip():
+        return _clean_session(f"from:{sender.strip()}")
+    return None
+
+
 @router.get("/{app_id}/{token}")
 async def webhook_verify(
     app_id: UUID,
@@ -170,8 +223,13 @@ async def webhook_receive(
             detail="No message text found in payload. Send {\"message\": \"...\"} or a WhatsApp message payload.",
         )
 
+    # Conversation memory is isolated per end-user: derive a stable thread ID
+    # from the sender (WhatsApp phone / explicit session_id). No identity → the
+    # request is answered statelessly, so it never reads another user's history.
+    session_id = _extract_session(body)
+
     result = await run_query(
-        QueryRequest(query=text),
+        QueryRequest(query=text, session_id=session_id),
         app=app,
         db=db,
         redis=redis,

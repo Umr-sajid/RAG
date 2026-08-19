@@ -161,6 +161,14 @@ class QueryRequest(BaseModel):
         "reuse (only strong answers are ever cached). False/None does not write. Also "
         "gated by the app's cache_enabled master switch.",
     )
+    session_id: Optional[str] = Field(
+        default=None,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9._:\+\-]{1,128}$",
+        description="Conversation thread ID (a client-generated UUID per chat). "
+        "Conversation memory is isolated per session_id — requests without one are "
+        "answered statelessly and never read another person's history.",
+    )
 
 
 class SourceChunk(BaseModel):
@@ -322,6 +330,7 @@ class MessageResponse(BaseModel):
     content: str
     sources: List[Dict[str, Any]] = Field(default_factory=list)
     meta: Dict[str, Any] = Field(default_factory=dict)
+    session_id: Optional[str] = None
     created_at: datetime
 
     class Config:
