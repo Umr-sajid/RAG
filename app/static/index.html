@@ -1647,7 +1647,7 @@ function openCurlModal() {
   const cmdWebhook = hasWebhook
     ? `curl -X POST "${origin}${whUrl}" \\
   -H "Content-Type: application/json" \\
-  -d '{"query": "${q}"}'`
+  -d '{"message": "${q}"}'`
     : null;
   $("curlBody").innerHTML = `
     <div class="cmd-wrap">
@@ -1804,6 +1804,16 @@ function addMsg(html, cls) {
   return m;
 }
 
+function consoleSession(appId) {
+  const key = "rag_chat_session_" + appId;
+  let s = localStorage.getItem(key);
+  if (!s) {
+    s = "console-" + (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
+    localStorage.setItem(key, s);
+  }
+  return s;
+}
+
 async function sendQuery() {
   const q = $("queryInput").value.trim();
   if (!q) return;
@@ -1819,7 +1829,7 @@ async function sendQuery() {
   const btn = $("btnSend");
   btn.disabled = true;
   try {
-  const body = { query: q, use_cache: getCacheUse(state.appId), store_cache: getCacheStore(state.appId) };
+  const body = { query: q, session_id: consoleSession(state.appId), use_cache: getCacheUse(state.appId), store_cache: getCacheStore(state.appId) };
     const d = await api("/query/" + state.appId, {
       method: "POST",
       headers: { "X-API-Key": state.apiKey },

@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.5.3 — Console chat memory + fixed curl examples (2026-08-19)
+
+### Fixed
+- Console "curl examples" modal: the webhook example incorrectly used the
+  `"query"` field, but webhooks read `"message"` — the copy-pasted command
+  would have failed with a 400. It now shows `{"message": "..."}`.
+- Console chat panel sent no `session_id`, so the console itself was stateless
+  ("my name is bilal" → "what is my name?" was forgotten). The panel now
+  auto-generates a per-app session (`console-<uuid>` persisted in
+  localStorage) and sends it with every `/query` call, so the console
+  remembers its own conversation — still fully isolated from website visitors
+  and WhatsApp senders.
+
 ## v1.5.2 — Per-user conversation isolation (session_id) (2026-08-19)
 
 ### Fixed
