@@ -142,7 +142,7 @@
   .sbtabs .tab:hover { border-color: var(--muted); color: var(--text); }
   .sbtabs .tab.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 
-  .sb-page { display: none; flex: 1; min-height: 0; overflow-y: auto; }
+  .sb-page { display: none; flex: 1; min-height: 0; overflow-y: auto; padding-right: 10px; }
   .sb-page.active { display: block; }
   .page-title {
     font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
@@ -199,11 +199,13 @@
   .up-card .up-top .grow { flex: 1; min-width: 0; }
   .up-card .fname { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .up-card .fmsg { font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .up-card .fstatus { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; flex: none; }
+  .up-card .fstatus { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; flex: none; color: var(--accent); }
   .up-card .fstatus.done { color: var(--ok); }
   .up-card .fstatus.error { color: var(--err); }
-  .pbar { height: 5px; border-radius: 99px; background: var(--border); margin-top: 8px; overflow: hidden; }
-  .pbar > i { display: block; height: 100%; width: 0; background: var(--text); border-radius: 99px; transition: width .25s; }
+  .up-card .up-meta { display: flex; justify-content: flex-end; margin-top: 3px; }
+  .up-card .up-elapsed { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pbar { height: 6px; border-radius: 99px; background: var(--border); margin-top: 8px; overflow: hidden; }
+  .pbar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--text)); border-radius: 99px; transition: width .4s ease; }
 
   /* ---------- file list ---------- */
   .file-item {
@@ -248,7 +250,6 @@
   .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
   .msg .meta { display: flex; gap: 10px; font-size: 10px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
   .msg .meta .tag { background: var(--border); padding: 1px 7px; border-radius: 99px; }
-  .msg .meta .tag-fast { background: rgba(255, 180, 60, 0.18); color: #d9a03c; }
   .sources { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; font-size: 12px; }
   .sources details { margin-top: 5px; }
   .sources summary { color: var(--text); cursor: pointer; font-weight: 600; font-size: 11px; }
@@ -293,6 +294,29 @@
     padding: 10px 12px; margin-bottom: 10px; font-size: 12.5px;
   }
   .modal .m-body .chunk .ctag { font-size: 10px; color: var(--muted); margin-bottom: 4px; font-weight: 700; }
+
+  /* ---------- curl command blocks ---------- */
+  .cmd-wrap { margin-bottom: 12px; }
+  .cmd-wrap .cmd-label { font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .cmd { position: relative; }
+  .cmd pre {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 44px 10px 12px; margin: 0; overflow-x: auto;
+    font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-all; color: var(--text);
+  }
+  .cmd .cmd-copy { position: absolute; top: 8px; right: 8px; }
+
+  /* ---------- cache manager ---------- */
+  .cache-summary { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .cache-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .cache-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  .cache-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .cache-table .c-q { font-weight: 600; }
+  .cache-table .c-a { color: var(--muted); font-size: 11px; max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cache-table .c-ttl { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cache-empty { color: var(--muted); text-align: center; padding: 26px; font-size: 13px; }
+  .tt { font-size: 11px; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* ---------- LLM model combobox ---------- */
   .combo { position: relative; }
@@ -403,6 +427,14 @@
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1.2 6.2 2.6l-1.6.4-1.5-.7-.9 1.6 1.1 1.2v1.8L2.2 8l-1.1 1.2.9 1.6 1.5-.7 1.6.4.8 1.4H8l.8-1.4 1.6-.4 1.5.7.9-1.6L11.7 8l1.1-1.2-.9-1.6-1.5.7-1.6-.4L8 1.2H7Zm1 5.3a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 6h-1v-1h1v1Zm0-3h-1V6.5h1v2.5Z"/></svg>
     <span class="hcta-lbl">API</span>
   </button>
+  <button class="hcta" id="btnCurl" title="Ready-made curl commands for the selected app (query + webhook)" aria-label="curl examples">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm1 2v6h6V5H5Zm1 1h4v4H6V6Z"/></svg>
+    <span class="hcta-lbl">curl</span>
+  </button>
+  <button class="hcta" id="btnCacheMgr" title="Manage this app's cached answers" aria-label="Manage cache">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v1A1.5 1.5 0 0 1 12.5 6h-9A1.5 1.5 0 0 1 2 4.5v-1Zm0 5A1.5 1.5 0 0 1 3.5 7h9A1.5 1.5 0 0 1 14 8.5v1a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 9.5v-1Zm0 5A1.5 1.5 0 0 1 3.5 12h9a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 14.5v-1Z"/></svg>
+    <span class="hcta-lbl">Cache</span>
+  </button>
   <button class="icon-btn" id="btnTheme" title="Toggle theme">◐</button>
 </header>
 
@@ -451,11 +483,6 @@
       <div class="row">
         <button class="btn sm grow" id="btnEnabledApp" style="display:none" title="When off, this app answers no queries or webhooks (returns 403)">…</button>
       </div>
-      <label style="margin-top:8px">Answer mode</label>
-      <div class="row">
-        <button class="btn sm grow" id="btnModeToggle" style="display:none" title="Fast answers on = hardcoded/deterministic answers allowed. Off (default) = every answer is generated by AI.">…</button>
-      </div>
-      <div class="hint" id="modeHint" style="display:none">Fast answers use pre-written replies for persona, greeting, order tracking &amp; catalog math. Off = pure AI.</div>
       <div class="page-title" style="margin-top:16px">Webhook</div>
       <label>Inbound URL</label>
       <div class="row">
@@ -596,11 +623,11 @@
           style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
       </div>
 
-      <div id="apiBaseRow" style="display:none">
+      <div id="apiBaseRow" style="display:block">
         <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Base URL</label>
         <input type="text" id="apiBaseUrl" spellcheck="false" placeholder="http://localhost:11434/v1"
           style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
-        <div class="hint" style="margin:3px 0 0">Your local LLaMA/Ollama server, OpenAI-compatible.</div>
+        <div class="hint" id="apiBaseHint" style="margin:3px 0 0">Your local LLaMA/Ollama server, OpenAI-compatible.</div>
       </div>
 
       <div>
@@ -628,13 +655,59 @@
   </div>
 </div>
 
+<!-- curl command examples modal -->
+<div class="scrim" id="curlScrim">
+  <div class="modal" style="max-width:720px">
+    <div class="m-head">
+      <span class="m-title" id="curlTitle">curl examples</span>
+      <button class="btn sm" id="curlClose">Close</button>
+    </div>
+    <div class="m-body" id="curlBody" style="white-space:normal;display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+</div>
+
+<!-- cache manager modal -->
+<div class="scrim" id="cacheScrim">
+  <div class="modal" style="max-width:760px">
+    <div class="m-head">
+      <span class="m-title" id="cacheTitle">Cached answers</span>
+      <button class="btn sm" id="cacheClose">Close</button>
+    </div>
+    <div class="m-body" id="cacheBody" style="white-space:normal;display:flex;flex-direction:column;padding:16px">
+      <div class="cache-summary" id="cacheSummary">Select an app first to manage its cache.</div>
+      <div id="cacheForm" style="display:none;margin-bottom:12px;border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface)">
+        <div class="cmd-label" id="cacheFormTitle" style="margin-bottom:2px">Add custom Q&amp;A</div>
+        <label for="cacheFormQ">Question</label>
+        <input type="text" id="cacheFormQ" spellcheck="false" placeholder="e.g. What is the return window?">
+        <label for="cacheFormA">Answer</label>
+        <textarea id="cacheFormA" spellcheck="false" placeholder="The exact answer to serve for that question…" style="min-height:70px"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn sm danger" id="cacheFormCancel">Cancel</button>
+          <div style="flex:1"></div>
+          <button class="btn sm primary" id="cacheFormSave">Save</button>
+        </div>
+      </div>
+      <div id="cacheList"></div>
+    </div>
+    <div class="m-foot">
+      <button class="btn danger" id="cacheClearAll" title="Delete every cached answer for this app">Clear all cache</button>
+      <div style="flex:1"></div>
+      <button class="btn primary" id="cacheDone">Done</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let state = { appId: null, apiKey: null, appName: null };
-let chatCacheStore = false; // chat-level "cache this question" toggle (write, default off)
-let chatCacheUse = false; // chat-level "reuse cached answers" toggle (read, default off)
+// Per-app cache toggles (write/read) persisted in localStorage so each app
+// keeps its OWN choice instead of one global flag shared across all apps.
+function cacheStoreKey(id) { return "rag_cache_store_" + id; }
+function cacheUseKey(id) { return "rag_cache_use_" + id; }
+function getCacheStore(id) { return localStorage.getItem(cacheStoreKey(id)) === "1"; }
+function getCacheUse(id) { return localStorage.getItem(cacheUseKey(id)) === "1"; }
 
 /* ---------------- helpers ---------------- */
 function toast(msg, type = "error", ms = 3800) {
@@ -916,8 +989,6 @@ async function selectApp(id, nameHint) {
     $("btnEnabledApp").style.display = "";
     $("btnEnabledApp").textContent = a.enabled !== false ? "On" : "Off";
     $("btnEnabledApp").classList.toggle("primary", a.enabled !== false);
-    $("btnModeToggle").style.display = "";
-    renderModeToggle();
     $("btnCacheStore").style.display = "";
     $("btnCacheUse").style.display = "";
     renderCacheToggleLabels();
@@ -944,7 +1015,6 @@ async function deleteApp(id, name) {
           state._appDetail = undefined;
           $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
           $("btnEnabledApp").style.display = "none";
-          $("btnModeToggle").style.display = "none";
           $("btnCacheStore").style.display = "none";
           $("btnCacheUse").style.display = "none";
           renderWebhook(null);
@@ -1076,11 +1146,12 @@ function uploadFiles(fileList) {
           <div class="up-top">
             <div class="grow">
               <div class="fname">${esc(j.filename)}</div>
-              <div class="fmsg"></div>
+              <div class="fmsg">Queued…</div>
             </div>
-            <span class="fstatus queued">queued</span>
+            <span class="fstatus queued">0%</span>
           </div>
-          <div class="pbar"><i></i></div>`;
+          <div class="pbar"><i></i></div>
+          <div class="up-meta"><span class="up-elapsed">0s</span></div>`;
         progressBox.prepend(card);
         cards.push(card);
       }
@@ -1102,31 +1173,44 @@ function uploadFiles(fileList) {
 }
 
 async function pollJob(jobId, card, done) {
-  const nameEl = card.querySelector(".fname");
   const msgEl = card.querySelector(".fmsg");
   const statusEl = card.querySelector(".fstatus");
   const bar = card.querySelector(".pbar > i");
+  const elapsedEl = card.querySelector(".up-elapsed");
+  const start = Date.now();
+  const fmtElapsed = () => {
+    const s = Math.floor((Date.now() - start) / 1000);
+    return (s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s");
+  };
+  const timer = setInterval(() => { elapsedEl.textContent = fmtElapsed(); }, 1000);
   try {
     const j = await api(`/apps/${state.appId}/files/jobs/${jobId}`, { headers: { "X-API-Key": state.apiKey } });
     msgEl.textContent = j.message || "";
     bar.style.width = (j.progress || 0) + "%";
-    statusEl.textContent = j.status;
+    statusEl.textContent = (j.progress || 0) + "%";
     statusEl.className = "fstatus " + j.status;
     if (j.status === "done") {
+      clearInterval(timer);
+      elapsedEl.textContent = fmtElapsed();
       statusEl.textContent = `✓ ${j.chunks_created || 0} chunks`;
       statusEl.className = "fstatus done";
       bar.style.width = "100%";
       return done();
     }
     if (j.status === "error") {
+      clearInterval(timer);
+      elapsedEl.textContent = fmtElapsed();
       statusEl.textContent = "error";
       statusEl.className = "fstatus error";
       msgEl.textContent = j.message || "Failed";
       bar.style.width = "100%";
       return done();
     }
-    setTimeout(() => pollJob(jobId, card, done), 500);
+    // Poll every 1s (not 400ms) — a full OCR/extract job runs many seconds, so
+    // a slower poll cuts HTTP chatter without hurting perceived freshness.
+    setTimeout(() => pollJob(jobId, card, done), 1000);
   } catch (e) {
+    clearInterval(timer);
     statusEl.textContent = "error";
     statusEl.className = "fstatus error";
     msgEl.textContent = "Could not read progress: " + e.message;
@@ -1232,22 +1316,28 @@ $("cfOk").onclick = () => { const a = _cfAction; closeConfirm(); if (a) a(); };
 
 /* ---------------- chat ---------------- */
 function renderCacheToggleLabels() {
+  const store = getCacheStore(state.appId);
+  const use = getCacheUse(state.appId);
   const s = $("btnCacheStore");
-  s.textContent = chatCacheStore ? "Cache Qs: on" : "Cache Qs: off";
-  s.classList.toggle("primary", chatCacheStore);
+  s.textContent = store ? "Cache Qs: on" : "Cache Qs: off";
+  s.classList.toggle("primary", store);
   const u = $("btnCacheUse");
-  u.textContent = chatCacheUse ? "Use cache: on" : "Use cache: off";
-  u.classList.toggle("primary", chatCacheUse);
+  u.textContent = use ? "Use cache: on" : "Use cache: off";
+  u.classList.toggle("primary", use);
 }
 $("btnCacheStore").onclick = () => {
-  chatCacheStore = !chatCacheStore;
+  if (!state.appId) return toast("Select an app first");
+  const next = !getCacheStore(state.appId);
+  localStorage.setItem(cacheStoreKey(state.appId), next ? "1" : "0");
   renderCacheToggleLabels();
-  toast(chatCacheStore ? "Cache questions ON — this question+answer will be saved for reuse" : "Cache questions OFF — nothing gets cached (default)", "ok", 2600);
+  toast(next ? "Cache questions ON for this app — question+answer will be saved for reuse" : "Cache questions OFF for this app — nothing gets cached (default)", "ok", 2600);
 };
 $("btnCacheUse").onclick = () => {
-  chatCacheUse = !chatCacheUse;
+  if (!state.appId) return toast("Select an app first");
+  const next = !getCacheUse(state.appId);
+  localStorage.setItem(cacheUseKey(state.appId), next ? "1" : "0");
   renderCacheToggleLabels();
-  toast(chatCacheUse ? "Use cached answers ON — repeated questions reuse cached answers" : "Use cached answers OFF — every question gets a fresh answer (default)", "ok", 2600);
+  toast(next ? "Use cached answers ON for this app — repeated questions reuse cached answers" : "Use cached answers OFF for this app — every question gets a fresh answer (default)", "ok", 2600);
 };
 
 /* ---------------- AI / LLM API modal ---------------- */
@@ -1327,24 +1417,27 @@ async function fetchApiModels(showResult = true) {
 $("apiModelLoad").onclick = () => fetchApiModels(true);
 $("apiModelRefresh").onclick = () => fetchApiModels(true);
 
-/* ----- mode toggle (cloud = key only, local = URL only, mutually exclusive) ----- */
+/* ----- mode toggle (cloud = key + optional provider URL, local = URL only) ----- */
 function setApiMode(mode) {
   _apiMode = mode;
   $("apiModeCloud").classList.toggle("primary", mode === "cloud");
   $("apiModeLocal").classList.toggle("primary", mode === "local");
   $("apiKeyRow").style.display = mode === "cloud" ? "" : "none";
-  $("apiBaseRow").style.display = mode === "local" ? "" : "none";
+  $("apiBaseRow").style.display = ""; // shown in BOTH modes
+  const baseLabel = document.querySelector("#apiBaseRow label");
+  const baseHint = $("apiBaseHint");
   if (mode === "cloud") {
-    $("apiBaseUrl").value = "";
-    $("apiModelsHint").innerHTML = "";
-    renderModelList();
-  } else {
+    baseLabel.textContent = "Base URL (optional)";
+    baseHint.textContent = "Optional. Leave blank to use the default provider (e.g. Gemini), or set an OpenAI-compatible one such as https://openrouter.ai/api/v1 for OpenRouter.";
     $("apiLlmKey").value = "";
-    $("apiModelsHint").innerHTML = "";
+  } else {
+    baseLabel.textContent = "Base URL";
+    baseHint.textContent = "Your local LLaMA/Ollama server, OpenAI-compatible.";
     const b = $("apiBaseUrl");
     if (!b.value) b.value = API_LOCAL_DEFAULT;
-    renderModelList();
   }
+  $("apiModelsHint").innerHTML = "";
+  renderModelList();
 }
 $("apiModeCloud").onclick = () => setApiMode("cloud");
 $("apiModeLocal").onclick = () => setApiMode("local");
@@ -1469,32 +1562,17 @@ $("btnEnabledApp").onclick = async () => {
   try {
     const a = await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify({ enabled: next }) });
     state._appDetail = a;
+    // Disabling rotates the API key on the server — show the NEW key and
+    // remember it, so the operator copies the live credential.
+    state.apiKey = a.api_key;
+    if (a.api_key) { localStorage.setItem("rag_key_" + a.id, a.api_key); }
+    $("apiKey").value = a.api_key || "";
     btn.textContent = a.enabled !== false ? "On" : "Off";
     btn.classList.toggle("primary", a.enabled !== false);
-    toast(a.enabled !== false ? "App enabled — answering again" : "App disabled — no more answers until re-enabled", a.enabled !== false ? "ok" : "error");
-  } catch (e) { toast(e.message); }
-  btn.disabled = false;
-};
-
-/* ---------------- per-app answer mode (deterministic fast-path) ---------------- */
-function renderModeToggle() {
-  const btn = $("btnModeToggle");
-  const a = state._appDetail || {};
-  const on = a.deterministic_enabled === true;
-  btn.textContent = on ? "Fast answers: on" : "Fast answers: off";
-  btn.classList.toggle("primary", on);
-  $("modeHint").style.display = on ? "" : "none";
-}
-$("btnModeToggle").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const next = !(state._appDetail && state._appDetail.deterministic_enabled === true);
-  const btn = $("btnModeToggle");
-  btn.disabled = true;
-  try {
-    const a = await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify({ deterministic_enabled: next }) });
-    state._appDetail = a;
-    renderModeToggle();
-    toast(next ? "Fast answers ON — hardcoded replies allowed" : "Fast answers OFF — every answer generated by AI (default)", next ? "ok" : "ok", 2600);
+    toast(a.enabled !== false
+      ? "App enabled — answering again"
+      : "App disabled: old API key & webhook rotated, cache cleared, data kept",
+      a.enabled !== false ? "ok" : "error");
   } catch (e) { toast(e.message); }
   btn.disabled = false;
 };
@@ -1548,6 +1626,175 @@ $("btnCopyWebhook").onclick = () => {
   if (!u || u.startsWith("Enable")) return toast("Enable the webhook first");
   copyText(location.origin + u).then(() => toast("Webhook URL copied", "ok")).catch(() => toast("Copy failed"));
 };
+
+/* ---------------- curl examples modal ---------------- */
+function openCurlModal() {
+  $("curlScrim").classList.add("open");
+  if (!state.appId) {
+    $("curlTitle").textContent = "curl examples";
+    $("curlBody").innerHTML = '<div class="hint">Select an app first to see its curl commands.</div>';
+    return;
+  }
+  $("curlTitle").textContent = "curl examples — " + state.appName;
+  const origin = location.origin;
+  const q = "What is the status of order 12345?";
+  const cmdQuery = `curl -X POST "${origin}/query/${state.appId}" \\
+  -H "Content-Type: application/json" \\
+  -H "X-API-Key: ${state.apiKey}" \\
+  -d '{"query": "${q}"}'`;
+  const whUrl = $("webhookUrl").value;
+  const hasWebhook = whUrl && !whUrl.startsWith("Enable");
+  const cmdWebhook = hasWebhook
+    ? `curl -X POST "${origin}${whUrl}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"query": "${q}"}'`
+    : null;
+  $("curlBody").innerHTML = `
+    <div class="cmd-wrap">
+      <div class="cmd-label">Query this app (with its API key)</div>
+      <div class="cmd"><pre>${esc(cmdQuery)}</pre><button class="btn sm cmd-copy" data-copy="${esc(cmdQuery)}">Copy</button></div>
+    </div>
+    ${hasWebhook ? `
+    <div class="cmd-wrap">
+      <div class="cmd-label">Webhook (no API key — the URL carries the token)</div>
+      <div class="cmd"><pre>${esc(cmdWebhook)}</pre><button class="btn sm cmd-copy" data-copy="${esc(cmdWebhook)}">Copy</button></div>
+    </div>` : `<div class="hint">Enable the webhook for this app to get its curl command too.</div>`}
+    <div class="hint">Answers come back as JSON: <span style="font-family:ui-monospace,monospace">{"answer": "…", "sources": […], "usage": {…}}</span>. If the answering LLM fails, the response is an HTTP error with an explanatory <span style="font-family:ui-monospace,monospace">detail</span> — never a fake answer.</div>`;
+  $("curlBody").querySelectorAll(".cmd-copy").forEach(b => {
+    b.onclick = () => copyText(b.dataset.copy).then(() => toast("Command copied", "ok")).catch(() => toast("Copy failed"));
+  });
+}
+$("btnCurl").onclick = openCurlModal;
+$("curlClose").onclick = () => $("curlScrim").classList.remove("open");
+$("curlScrim").addEventListener("click", (e) => { if (e.target === $("curlScrim")) $("curlScrim").classList.remove("open"); });
+
+/* ---------------- cache manager modal ---------------- */
+function fmtTtl(sec) {
+  if (!sec) return "—";
+  if (sec < 60) return sec + "s";
+  if (sec < 3600) return Math.floor(sec / 60) + "m";
+  return Math.floor(sec / 3600) + "h " + Math.floor((sec % 3600) / 60) + "m";
+}
+let _cacheEditKey = null;
+function openCacheForm(entry) {
+  _cacheEditKey = entry ? entry.key : null;
+  $("cacheFormTitle").textContent = entry ? "Edit cached answer" : "Add custom Q&A";
+  $("cacheFormQ").value = entry ? entry.query : "";
+  $("cacheFormA").value = entry ? entry.answer : "";
+  $("cacheForm").style.display = "block";
+  $("cacheFormQ").focus();
+}
+function closeCacheForm() { $("cacheForm").style.display = "none"; _cacheEditKey = null; }
+$("cacheFormCancel").onclick = closeCacheForm;
+$("cacheFormSave").onclick = async () => {
+  const q = $("cacheFormQ").value.trim();
+  const a = $("cacheFormA").value.trim();
+  if (!q) return toast("Enter a question");
+  if (!a) return toast("Enter an answer");
+  const btn = $("cacheFormSave");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    if (_cacheEditKey) {
+      await api(`/apps/${state.appId}/cache/${_cacheEditKey}`, { method: "PUT", body: JSON.stringify({ query: q, answer: a }) });
+      toast("Cached answer updated", "ok");
+    } else {
+      await api(`/apps/${state.appId}/cache`, { method: "POST", body: JSON.stringify({ query: q, answer: a }) });
+      toast("Custom Q&A added — served when that exact question is asked with “Use cache” on", "ok");
+    }
+    closeCacheForm();
+    loadCacheModal();
+  } catch (e) { toast("Save failed: " + e.message); }
+  btn.disabled = false; btn.textContent = "Save";
+};
+
+async function loadCacheModal() {
+  const list = $("cacheList"), sum = $("cacheSummary");
+  $("cacheScrim").classList.add("open");
+  closeCacheForm();
+  if (!state.appId) {
+    $("cacheTitle").textContent = "Cached answers";
+    sum.textContent = "Select an app first to manage its cache.";
+    list.innerHTML = "";
+    $("cacheClearAll").disabled = true;
+    return;
+  }
+  $("cacheTitle").textContent = "Cached answers — " + state.appName;
+  sum.textContent = "Loading…";
+  list.innerHTML = "";
+  try {
+    const d = await api(`/apps/${state.appId}/cache`);
+    sum.textContent = `${d.count} cached question${d.count === 1 ? "" : "s"} for this app. Disabled entries are kept in Redis but not served.`;
+    $("cacheClearAll").disabled = d.count === 0;
+    const addBtn = document.createElement("div");
+    addBtn.style.cssText = "margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap";
+    addBtn.innerHTML = `<button class="btn sm primary" id="cacheAddBtn">＋ Add custom Q&A</button>
+      <span class="hint" style="margin:0">Hand-write a question + answer the cache serves verbatim.</span>`;
+    addBtn.querySelector("#cacheAddBtn").onclick = () => openCacheForm();
+    list.appendChild(addBtn);
+    if (!d.entries.length) {
+      const empty = document.createElement("div");
+      empty.className = "cache-empty";
+      empty.innerHTML = 'No cached answers yet. Ask a question with “Cache Qs” on to save one, or add one above.';
+      list.appendChild(empty);
+      return;
+    }
+    const tbl = document.createElement("table");
+    tbl.className = "cache-table";
+    tbl.innerHTML = `<thead><tr><th>Question</th><th>Answer preview</th><th>TTL</th><th style="text-align:right">Actions</th></tr></thead><tbody></tbody>`;
+    const tb = tbl.querySelector("tbody");
+    for (const e of d.entries) {
+      const tr = document.createElement("tr");
+      const customTag = e.custom ? ` <span class="tag" style="border-color:var(--warn);color:var(--warn)">custom</span>` : "";
+      tr.innerHTML = `
+        <td class="c-q" title="${esc(e.query)}">${esc(e.query)}${customTag}</td>
+        <td class="c-a" title="${esc(e.answer)}">${esc(e.answer)}</td>
+        <td class="c-ttl">${fmtTtl(e.ttl)}</td>
+        <td style="text-align:right;white-space:nowrap">
+          <button class="btn sm" data-act="toggle" data-key="${esc(e.key)}">${e.enabled ? "Disable" : "Enable"}</button>
+          <button class="btn sm" data-act="edit" data-key="${esc(e.key)}" title="Edit this cached question/answer">Edit</button>
+          <button class="btn sm danger" data-act="del" data-key="${esc(e.key)}" title="Delete this cached answer">✕</button>
+        </td>`;
+      tr.querySelector('[data-act="toggle"]').onclick = async () => {
+        try {
+          await api(`/apps/${state.appId}/cache/${e.key}`, { method: "PUT", body: JSON.stringify({ enabled: !e.enabled }) });
+          toast(e.enabled ? "Cached answer disabled — no longer served" : "Cached answer re-enabled", "ok");
+          loadCacheModal();
+        } catch (err) { toast("Toggle failed: " + err.message); }
+      };
+      tr.querySelector('[data-act="edit"]').onclick = () => openCacheForm(e);
+      tr.querySelector('[data-act="del"]').onclick = async () => {
+        try {
+          await api(`/apps/${state.appId}/cache/${e.key}`, { method: "DELETE" });
+          toast("Cached answer deleted", "ok");
+          loadCacheModal();
+        } catch (err) { toast("Delete failed: " + err.message); }
+      };
+      tb.appendChild(tr);
+    }
+    list.appendChild(tbl);
+  } catch (e) {
+    sum.textContent = "Failed to load cache: " + e.message;
+  }
+}
+$("btnCacheMgr").onclick = loadCacheModal;
+$("cacheClose").onclick = () => $("cacheScrim").classList.remove("open");
+$("cacheDone").onclick = () => $("cacheScrim").classList.remove("open");
+$("cacheScrim").addEventListener("click", (e) => { if (e.target === $("cacheScrim")) $("cacheScrim").classList.remove("open"); });
+$("cacheClearAll").onclick = async () => {
+  if (!state.appId) return;
+  cfDialog(
+    "Clear all cached answers?",
+    `This permanently deletes every cached question+answer for <b>“${esc(state.appName)}”</b>. Future repeated questions will be answered fresh (and may be cached again).`,
+    "Clear cache", "danger",
+    async () => {
+      try {
+        await api(`/apps/${state.appId}/cache`, { method: "DELETE" });
+        toast("Cache cleared", "ok");
+        loadCacheModal();
+      } catch (e) { toast("Clear failed: " + e.message); }
+    }
+  );
+};
 function addMsg(html, cls) {
   const m = document.createElement("div");
   m.className = "msg " + cls;
@@ -1563,11 +1810,16 @@ async function sendQuery() {
   if (!state.appId) { toast("Create or select an app first"); return; }
   $("queryInput").value = "";
   addMsg(esc(q), "user");
-  const pending = addMsg('<span class="loading-dots">Thinking… searching & generating</span>', "bot");
+  const pending = addMsg('<span class="loading-dots">Thinking… searching & generating</span><span class="tt"></span>', "bot");
+  // Live elapsed timer on the thinking bubble so users can see progress instead
+  // of assuming it hung. Stops when the answer (or an error) lands.
+  const t0 = Date.now();
+  const ttEl = pending.querySelector(".tt");
+  const ttTimer = setInterval(() => { ttEl.textContent = "[" + ((Date.now() - t0) / 1000).toFixed(1) + "s]"; }, 400);
   const btn = $("btnSend");
   btn.disabled = true;
   try {
-  const body = { query: q, use_cache: chatCacheUse, store_cache: chatCacheStore };
+  const body = { query: q, use_cache: getCacheUse(state.appId), store_cache: getCacheStore(state.appId) };
     const d = await api("/query/" + state.appId, {
       method: "POST",
       headers: { "X-API-Key": state.apiKey },
@@ -1585,16 +1837,18 @@ async function sendQuery() {
       </div>` : "";
     const meta = `
       <div class="meta">
-        <span class="tag ${d.usage.tokens_in + d.usage.tokens_out > 0 ? "" : "tag-fast"}">${d.usage.tokens_in + d.usage.tokens_out > 0 ? "AI · " + (d.usage.tokens_in + d.usage.tokens_out) + " tokens" : "pre-made · 0 tokens"}</span>
+        <span class="tag">AI · ${d.usage.tokens_in + d.usage.tokens_out} tokens</span>
         <span class="tag">${d.cached ? "cache" : "fresh"}</span>
         <span class="tag">${(d.usage.latency_ms / 1000).toFixed(1)}s</span>
         <span class="tag">${d.usage.chunks_used} chunks</span>
         ${d.tool_calls && d.tool_calls.length ? `<span class="tag">agentic: ${esc(d.tool_calls.join("; "))}</span>` : ""}
       </div>`;
     pending.classList.remove("bot");
+    clearInterval(ttTimer);
     const errHtml = d.error ? `<div class="llm-error">⚠ Generation failed: ${esc(d.error)}</div>` : "";
     pending.innerHTML = esc(stripCitations(d.answer)) + errHtml + meta + sourcesHtml;
   } catch (e) {
+    clearInterval(ttTimer);
     pending.remove();
     toast("Query failed: " + e.message);
     addMsg("⚠ Query error: " + esc(e.message), "bot");

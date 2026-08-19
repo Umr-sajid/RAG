@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from typing import Awaitable, Callable, Optional
 
 import openai
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -12,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 _local_model = None
 _local_lock = asyncio.Lock()
+
+ProgressCb = Callable[[int, int], Awaitable[None]]
 
 
 def _get_local_model():
@@ -24,14 +27,29 @@ def _get_local_model():
     return _local_model
 
 
-async def _embed_local(texts: list[str]) -> list[list[float]]:
-    """Embed texts using the local fastembed ONNX model in a worker thread."""
+async def _embed_local(texts: list[str], progress_cb: Optional[ProgressCb] = None) -> list[list[float]]:
+    """Embed texts using the local fastembed ONNX model in a worker thread.
+
+    Local embedding is CPU-bound but fast; still batch it so callers get
+    granular progress on very large documents instead of one atomic jump.
+    """
+    total = len(texts)
+    if progress_cb is not None:
+        await progress_cb(0, total)
     async with _local_lock:
         model = await asyncio.to_thread(_get_local_model)
-        embeddings = await asyncio.to_thread(
-            lambda: [v.tolist() for v in model.embed(texts)]
-        )
-    return embeddings
+        all_embeddings: list[list[float]] = []
+        batch_size = 64
+        for i in range(0, total, batch_size):
+            batch = texts[i : i + batch_size]
+            embeddings = await asyncio.to_thread(
+                lambda b=batch: [v.tolist() for v in model.embed(b)]
+            )
+            all_embeddings.extend(embeddings)
+            done = min(i + len(batch), total)
+            if progress_cb is not None:
+                await progress_cb(done, total)
+    return all_embeddings
 
 
 @retry(stop=stop_after_attempt(5), wait=wait_exponential(multiplier=2, min=5, max=40))
@@ -47,7 +65,7 @@ async def _embed_batch(
     return [data.embedding for data in response.data]
 
 
-async def _embed_remote(texts: list[str]) -> list[list[float]]:
+async def _embed_remote(texts: list[str], progress_cb: Optional[ProgressCb] = None) -> list[list[float]]:
     """Embed texts via the configured OpenAI-compatible embedding API."""
     settings = get_settings()
     client = openai.AsyncOpenAI(
@@ -57,27 +75,39 @@ async def _embed_remote(texts: list[str]) -> list[list[float]]:
 
     all_embeddings = []
     batch_size = 32
-    for i in range(0, len(texts), batch_size):
+    total = len(texts)
+    for i in range(0, total, batch_size):
         batch = texts[i : i + batch_size]
         embeddings = await _embed_batch(
             client, batch, settings.EMBEDDING_MODEL, settings.EMBEDDING_DIMENSION
         )
         all_embeddings.extend(embeddings)
+        done = min(i + len(batch), total)
+        if progress_cb is not None:
+            await progress_cb(done, total)
         # Pace requests to stay within free-tier per-minute quotas.
-        if i + batch_size < len(texts):
+        if i + batch_size < total:
             await asyncio.sleep(1.5)
 
     return all_embeddings
 
 
-async def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed text strings using the configured embedding provider."""
+async def embed_texts(
+    texts: list[str], progress_cb: Optional[ProgressCb] = None
+) -> list[list[float]]:
+    """Embed text strings using the configured embedding provider.
+
+    ``progress_cb(done, total)`` is called after each completed batch so callers
+    (file upload jobs) can report smooth, granular progress on large documents.
+    """
     if not texts:
+        if progress_cb is not None:
+            await progress_cb(0, 0)
         return []
 
     if get_settings().EMBEDDING_PROVIDER == "local":
-        return await _embed_local(texts)
-    return await _embed_remote(texts)
+        return await _embed_local(texts, progress_cb)
+    return await _embed_remote(texts, progress_cb)
 
 
 async def embed_query(text: str) -> list[float]:

@@ -1,5 +1,6 @@
 """Shared document indexing pipeline (used by both text ingest and file upload)."""
 
+import asyncio
 import logging
 from typing import Any, Optional
 from uuid import UUID
@@ -34,7 +35,9 @@ async def index_text(
     `progress` is an optional reporter object with an async `set(**fields)`
     method used to publish chunking/embedding progress for background uploads.
 
-    Returns dict with: document_id, chunks_created, skipped, message.
+    Progress bands (overall pipeline 0-100%): extraction 2-10%, chunking
+    10-35%, embedding 35-90%, saving 90-100%. Each long-running step reports
+    incrementally so large files (GB) show steady movement instead of freezing.
     """
 
     async def report(**fields: Any) -> None:
@@ -43,6 +46,22 @@ async def index_text(
                 await progress.set(**fields)
             except Exception:  # noqa: BLE001
                 pass
+
+    # Capture the running loop HERE (async context). The chunking callback runs
+    # inside asyncio.to_thread, where get_running_loop() raises "no running
+    # event loop" — which silently dropped every chunking progress update and
+    # froze uploads at ~10%.
+    main_loop = asyncio.get_running_loop()
+
+    def sync_report(**fields: Any) -> None:
+        # Chunking runs in a worker thread (CPU-bound) and its progress callback
+        # is synchronous, so bridge to the async reporter on the event loop.
+        try:
+            main_loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(report(**fields))
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     metadata = metadata or {}
     c_hash = hash_content(text)
@@ -69,12 +88,20 @@ async def index_text(
     db.add(document)
     await db.flush()
 
-    await report(stage="chunking", message="Chunking document…", current=0, total=1, progress=15)
+    await report(status="indexing", stage="chunking", message="Chunking document…", current=0, total=0, progress=10)
 
-    chunk_dicts = structure_aware_chunk(
-        text=text,
-        chunk_size=app.chunk_size or 400,
-        overlap_pct=app.overlap_pct or 0.15,
+    def chunk_progress(done: int, total: int) -> None:
+        pct = 10 + int(25 * done / max(total, 1))
+        msg = f"Chunking… {done}/{total} sections" if total else "Chunking…"
+        sync_report(stage="chunking", message=msg, current=done, total=total, progress=pct)
+
+    # Chunking is CPU-heavy (tiktoken encoding on large texts) -> run off the loop.
+    chunk_dicts = await asyncio.to_thread(
+        structure_aware_chunk,
+        text,
+        app.chunk_size or 400,
+        app.overlap_pct or 0.15,
+        chunk_progress,
     )
 
     if not chunk_dicts:
@@ -88,6 +115,7 @@ async def index_text(
 
     n = len(chunk_dicts)
     await report(
+        status="indexing",
         stage="embedding",
         message=f"Chunked into {n} chunks — embedding…",
         current=0,
@@ -96,7 +124,19 @@ async def index_text(
     )
 
     contents_to_embed = [c["content"] for c in chunk_dicts]
-    embeddings = await embed_texts(contents_to_embed)
+
+    async def embed_progress(done: int, total: int) -> None:
+        pct = 35 + int(55 * done / max(total, 1))
+        await report(
+            status="indexing",
+            stage="embedding",
+            message=f"Embedding chunk {done}/{total}",
+            current=done,
+            total=total,
+            progress=pct,
+        )
+
+    embeddings = await embed_texts(contents_to_embed, progress_cb=embed_progress)
 
     parent_map: dict[str, Chunk] = {}
     chunk_models: list[Chunk] = []
@@ -125,11 +165,12 @@ async def index_text(
 
         if (idx + 1) % 5 == 0 or idx + 1 == n:
             await report(
-                stage="embedding",
-                message=f"Embedding & saving chunk {idx + 1}/{n}",
+                status="indexing",
+                stage="saving",
+                message=f"Saving chunk {idx + 1}/{n}",
                 current=idx + 1,
                 total=n,
-                progress=35 + int(55 * (idx + 1) / n),
+                progress=90 + int(10 * (idx + 1) / n),
             )
 
     await db.commit()

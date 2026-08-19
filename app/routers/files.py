@@ -116,11 +116,38 @@ async def _process_file_upload(
 ) -> None:
     """Extract -> chunk -> embed -> save, publishing progress along the way."""
     try:
-        await progress.set(status="extracting", stage="extracting", message=f"Extracting text from {filename}…", progress=3)
+        # Capture the running loop HERE (async context). The extraction/OCR
+        # callback below runs in a to_thread worker where get_running_loop()
+        # raises "no running event loop" — that would silently drop every
+        # progress update and freeze uploads at ~2%.
+        loop = asyncio.get_running_loop()
+
+        await progress.set(status="extracting", stage="extracting", message=f"Extracting text from {filename}…", progress=2)
+
+        def extract_progress(done: int, total: int) -> None:
+            # Extraction (esp. OCR) runs in a worker thread and its callback is
+            # synchronous -> bridge to the async reporter on the event loop.
+            pct = 2 + int(8 * done / max(total, 1))
+            msg = f"Extracting… page {done}/{total}" if total > 1 else "Extracting…"
+            try:
+                loop.call_soon_threadsafe(
+                    lambda: asyncio.create_task(
+                        progress.set(
+                            status="extracting",
+                            stage="extracting",
+                            message=msg,
+                            current=done,
+                            total=total,
+                            progress=pct,
+                        )
+                    )
+                )
+            except Exception:  # noqa: BLE001
+                pass
 
         ext = file_extension(filename).lstrip(".")
         # Extraction (PDF/OCR) is CPU/IO heavy -> run off the event loop.
-        text = await asyncio.to_thread(extract_text, filename, data)
+        text = await asyncio.to_thread(extract_text, filename, data, extract_progress)
         if not text or not text.strip():
             await progress.fail("No readable text could be extracted from the file.")
             return

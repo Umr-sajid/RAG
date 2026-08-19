@@ -1,6 +1,8 @@
 """Structure-aware chunking service with parent-child relationship support."""
 
 import re
+from typing import Callable, Optional
+
 import tiktoken
 
 _ROW_GROUP_SIZE = 6
@@ -24,7 +26,12 @@ def _looks_like_table(text: str) -> bool:
     return multi_field / len(lines) >= 0.9
 
 
-def chunk_table(text: str, chunk_size: int = 400, overlap_pct: float = 0.0) -> list[dict]:
+def chunk_table(
+    text: str,
+    chunk_size: int = 400,
+    overlap_pct: float = 0.0,
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> list[dict]:
     """Chunk fixed-width / whitespace-delimited table content row-by-row.
 
     Preserves each row intact (no mid-row splits), prefixes a header line onto
@@ -46,6 +53,7 @@ def chunk_table(text: str, chunk_size: int = 400, overlap_pct: float = 0.0) -> l
 
     header = lines[0] if lines else ""
     rows = lines[1:] if lines else []
+    total_rows = len(rows)
 
     token_budget = min(chunk_size // 2, 200)
     chunks = []
@@ -71,12 +79,19 @@ def chunk_table(text: str, chunk_size: int = 400, overlap_pct: float = 0.0) -> l
             }
         )
         chunk_index += 1
+        if progress_cb is not None:
+            progress_cb(min(i, total_rows), total_rows)
 
+    if progress_cb is not None:
+        progress_cb(total_rows, total_rows)
     return chunks
 
 
 def structure_aware_chunk(
-    text: str, chunk_size: int = 400, overlap_pct: float = 0.15
+    text: str,
+    chunk_size: int = 400,
+    overlap_pct: float = 0.15,
+    progress_cb: Optional[Callable[[int, int], None]] = None,
 ) -> list[dict]:
     """Structure-aware chunking.
 
@@ -95,18 +110,19 @@ def structure_aware_chunk(
         return []
 
     if _looks_like_table(text):
-        return chunk_table(text, chunk_size, overlap_pct)
+        return chunk_table(text, chunk_size, overlap_pct, progress_cb)
 
     # Split by markdown headers or double newlines to retain document structure
     raw_sections = re.split(r"(?=\n#{1,4}\s)|\n\n+", text)
     sections = [s.strip() for s in raw_sections if s and s.strip()]
+    total_sections = len(sections)
 
     encoding = tiktoken.get_encoding("cl100k_base")
     chunks = []
     chunk_index = 0
     overlap_tokens = int(chunk_size * overlap_pct)
 
-    for section in sections:
+    for si, section in enumerate(sections):
         tokens = encoding.encode(section)
         if not tokens:
             continue
@@ -142,4 +158,9 @@ def structure_aware_chunk(
                 chunk_index += 1
                 i += step
 
+        if progress_cb is not None:
+            progress_cb(si + 1, total_sections)
+
+    if progress_cb is not None:
+        progress_cb(total_sections, total_sections)
     return chunks

@@ -20,16 +20,15 @@ logger = logging.getLogger(__name__)
 
 
 def _generation_timeout(llm_config: dict | None) -> float:
-    """Longer generation budget for local/self-hosted LLM servers (LLaMA, Ollama)."""
-    if not llm_config:
-        return 2.4
-    try:
-        host = (llm_config.get("base_url") or "").lower()
-        if host.startswith("http://") or "localhost" in host or "127.0.0.1" in host or "0.0.0.0" in host:
-            return 45.0
-    except Exception:  # noqa: BLE001
-        pass
-    return 2.4
+    """Generation budget: longer for local/self-hosted LLM servers (LLaMA, Ollama)."""
+    if llm_config:
+        try:
+            host = (llm_config.get("base_url") or "").lower()
+            if host.startswith("http://") or "localhost" in host or "127.0.0.1" in host or "0.0.0.0" in host:
+                return 90.0
+        except Exception:  # noqa: BLE001
+            pass
+    return float(get_settings().GENERATION_TIMEOUT_SECONDS)
 
 
 async def agentic_query(

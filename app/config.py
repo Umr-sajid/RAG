@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     # Cache
     DEFAULT_CACHE_TTL: int = 3600
 
+    # Generation wall-clock budget (seconds) for cloud providers. A real RAG
+    # answer (full context + up to 800 output tokens) routinely takes 5-15s on
+    # free tiers, so 25s fits while never hanging for a minute. Local
+    # self-hosted LLM servers use a longer budget (see query.py).
+    GENERATION_TIMEOUT_SECONDS: int = 25
+
     # Logging
     LOG_LEVEL: str = "info"
 

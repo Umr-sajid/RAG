@@ -6,7 +6,12 @@ import time
 from typing import List, Optional, Tuple
 
 import openai
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import (
+    retry,
+    retry_if_not_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 from app.config import get_settings
 from app.schemas import ChunkScore
@@ -97,7 +102,16 @@ def build_context(
     return "".join(context_blocks).strip(), used_chunk_ids
 
 
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=0.5, min=0.4, max=2))
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=0.5, min=0.4, max=2),
+    # Fail FAST on quota/auth problems instead of retrying into a long hang:
+    # a 429 (rate limit) or 401 (bad key) will not fix itself in ~1s and only
+    # inflates latency before the caller shows the error.
+    retry=retry_if_not_exception_type(
+        (openai.RateLimitError, openai.AuthenticationError)
+    ),
+)
 async def _generate_call(
     query: str,
     context: str,
@@ -245,7 +259,7 @@ async def generate_answer(
     context: str,
     max_tokens: int = 800,
     app_name: str = "",
-    timeout: float = 2.4,
+    timeout: Optional[float] = None,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     llm_config: Optional[dict] = None,
 ) -> dict:
@@ -257,12 +271,15 @@ async def generate_answer(
 
     Total wall-clock time is capped at ``timeout`` seconds (including internal
     retries) so a slow or rate-limited provider cannot stall the response; when
-    the budget is exceeded a TimeoutError is raised so the caller may serve a
-    fast context-based fallback instead of blocking for tens of seconds.
+    the budget is exceeded a TimeoutError is raised so the caller may surface a
+    real error instead of blocking for tens of seconds. ``timeout`` defaults to
+    ``settings.GENERATION_TIMEOUT_SECONDS``.
 
     Returns dict with keys: answer, tokens_in, tokens_out.
     """
     settings = get_settings()
+    if timeout is None:
+        timeout = float(settings.GENERATION_TIMEOUT_SECONDS)
     try:
         return await asyncio.wait_for(
             _generate_call(query, context, max_tokens, app_name, settings, system_prompt, llm_config),

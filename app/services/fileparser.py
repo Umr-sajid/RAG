@@ -15,7 +15,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +45,23 @@ def decode_text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def extract_text(filename: str, data: bytes) -> str:
-    """Extract readable text from an uploaded file."""
+def extract_text(
+    filename: str,
+    data: bytes,
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> str:
+    """Extract readable text from an uploaded file.
+
+    ``progress_cb(done, total)`` reports extraction progress (e.g. per PDF page
+    during OCR) so long-running uploads show smooth progress instead of stalling.
+    """
     ext = file_extension(filename)
     if ext == ".txt":
         return decode_text(data)
     if ext == ".docx":
         return _extract_docx(data)
     if ext == ".pdf":
-        return _extract_pdf(data)
+        return _extract_pdf(data, progress_cb)
     raise ValueError(f"Unsupported file type '{ext}'. Use PDF, DOCX, or TXT.")
 
 
@@ -116,7 +124,7 @@ def _run(cmd: List[str], timeout: int = 120) -> bytes:
         return b""
 
 
-def _extract_pdf(data: bytes) -> str:
+def _extract_pdf(data: bytes, progress_cb: Optional[Callable[[int, int], None]] = None) -> str:
     """Extract PDF text; OCR pages that yield little/no native text."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         pdf_path = os.path.join(tmp_dir, "doc.pdf")
@@ -134,16 +142,20 @@ def _extract_pdf(data: bytes) -> str:
             logger.info("No native text in %s; OCR-ing whole document", pdf_path)
             total_pages = _pdf_page_count(pdf_path)
             pages = list(range(1, total_pages + 1))
-            ocr = _ocr_pdf_pages(pdf_path, pages)
+            if progress_cb is not None:
+                progress_cb(0, len(pages))
+            ocr = _ocr_pdf_pages(pdf_path, pages, progress_cb, offset=0)
             return "\n".join(ocr.get(p, "") for p in pages).strip()
 
         need_ocr = [i for i, t in enumerate(page_texts) if len(t.strip()) < _PDF_PAGE_MIN_CHARS]
 
         if not need_ocr:
+            if progress_cb is not None:
+                progress_cb(len(page_texts), len(page_texts))
             return native_text
 
         logger.info("OCR-ing %d/%d pages of %s", len(need_ocr), len(page_texts) or "?", pdf_path)
-        ocr = _ocr_pdf_pages(pdf_path, [p + 1 for p in need_ocr])  # 1-based pages
+        ocr = _ocr_pdf_pages(pdf_path, [p + 1 for p in need_ocr], progress_cb)
 
         merged: List[str] = []
         for i in range(len(page_texts)):
@@ -151,6 +163,8 @@ def _extract_pdf(data: bytes) -> str:
                 merged.append(ocr.get(i + 1, ""))
             else:
                 merged.append(page_texts[i])
+        if progress_cb is not None:
+            progress_cb(len(page_texts), len(page_texts))
         return "\n".join(merged)
 
 
@@ -177,15 +191,21 @@ def _pdf_page_count(pdf_path: str) -> int:
     return 1
 
 
-def _ocr_pdf_pages(pdf_path: str, pages: List[int]) -> Dict[int, str]:
+def _ocr_pdf_pages(
+    pdf_path: str,
+    pages: List[int],
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+    offset: int = 0,
+) -> Dict[int, str]:
     """Render 1-based page numbers to images and OCR them."""
     from pdf2image import convert_from_path
     import pytesseract
 
     out: Dict[int, str] = {}
-    for page in pages:
+    total = len(pages)
+    for pi, page in enumerate(pages):
         try:
-            images = convert_from_path(pdf_path, first_page=page, last_page=page, dpi=300)
+            images = convert_from_path(pdf_path, first_page=page, last_page=page, dpi=200)
             text = "".join(
                 pytesseract.image_to_string(img, lang="eng", config="--psm 6")
                 for img in images
@@ -194,4 +214,6 @@ def _ocr_pdf_pages(pdf_path: str, pages: List[int]) -> Dict[int, str]:
             logger.warning("OCR failed on page %s: %s", page, e)
             text = ""
         out[page] = text
+        if progress_cb is not None:
+            progress_cb(offset + pi + 1, offset + total)
     return out

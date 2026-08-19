@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import text
 
 from app.database import close_redis, engine, get_redis
-from app.routers import apps, auth, conversation, dashboard, files, ingest, query, stats, webhooks
+from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, query, stats, webhooks
 from app.security import require_admin
 
 # Configure Logging
@@ -93,16 +93,6 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure apps.system_prompt column: %s", e)
 
     try:
-        # Ensure deterministic fast-path toggle column (idempotent for existing DBs).
-        async with engine.begin() as conn:
-            await conn.execute(text(
-                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS deterministic_enabled BOOLEAN DEFAULT false"
-            ))
-        logger.info("apps.deterministic_enabled column ready.")
-    except Exception as e:
-        logger.warning("Could not ensure apps.deterministic_enabled column: %s", e)
-
-    try:
         # Ensure per-app LLM connection override columns (idempotent for existing DBs).
         async with engine.begin() as conn:
             await conn.execute(text(
@@ -182,7 +172,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Centralized Multi-Tenant RAG Microservice",
     description="Multi-Tenant Hybrid RAG + Agentic RAG Microservice optimized for low-resource ARM deployment.",
-    version="1.0.0",
+    version="1.5.0",
     lifespan=lifespan,
     # Disable auto docs so schemas/endpoints are not publicly enumerable.
     docs_url=None,
@@ -209,6 +199,7 @@ app.include_router(apps.router, dependencies=[Depends(require_admin)])
 app.include_router(files.router, dependencies=[Depends(require_admin)])
 app.include_router(conversation.router, dependencies=[Depends(require_admin)])
 app.include_router(stats.router, dependencies=[Depends(require_admin)])
+app.include_router(cache.router, dependencies=[Depends(require_admin)])
 app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
 
 # Tenant API - keep per-app X-API-Key auth (no login/session needed).

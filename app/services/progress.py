@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-_TTL_SECONDS = 600  # prune job entries after 10 minutes
+_TTL_SECONDS = 3600  # prune job entries after 1 hour (long OCR/extraction jobs)
 _MAX_JOBS = 500
 
 

@@ -1,5 +1,40 @@
 # Changelog
 
+## v1.5.0 — AI greetings + custom cache Q&A (2026-08-19)
+
+### New
+- **AI-generated greetings**: pure greeting/smalltalk messages ("hi", "hello", "thanks", "bye", "how are you"…) are now answered by the LLM with a warm, short greeting prompt and no context — they never fall back to the "couldn't find anything relevant" message. The matcher is anchored to the whole trimmed query, so real questions prefixed with "hi" ("hi, what's the price of X?") still go through normal RAG. If the LLM is unreachable, a friendly canned greeting is used instead.
+- **Custom cache Q&A**: the cache manager can now add a **hand-written question + answer** that the cache serves verbatim when that exact question is asked with caching on — and edit any already-cached question/answer (rewriting the question re-keys the entry automatically). Custom entries are tagged in the UI.
+
+### Fixed (carried over from the 1.1.3–1.4.x working tree)
+- **F1** Progress reporting for indexing jobs now captures the loop in real time; job status is retained for 1h (TTL), OCR runs at 200 DPI for accurate scanned-PDF extraction, and the poll interval is 1s.
+- **F2** Cloud apps keep their Base URL (e.g. OpenRouter) instead of having it cleared by the modal/UI.
+- **F3** LLM failures surface as real errors (fail-fast retry, HTTPException) instead of a context-snippet fallback; the agentic wrapper follows the same rule.
+- **F4** "Cache questions" is now a per-app toggle persisted in localStorage.
+- **F5** Cache hits report 0 tokens, not inflated ones.
+- **F6** `GENERATION_TIMEOUT_SECONDS=25` (60s cloud / 90s local) with an elapsed-time timer; generation no longer dies at the old 2.4s budget.
+- **A** Copy-curl modals in the console (chat + usage pages) that mirror the exact requests the UI makes.
+- **B** Full cache manager in the console: inspect, enable/disable (soft deny-set), delete single, clear all.
+- **C** Disabling the API key rotates it and clears the cache; deleting an app clears its cache; the UI refreshes the API key after disable.
+
+### Verified
+- "hi" → AI greeting (~0 context, tokens consumed), never the "couldn't find anything" fallback.
+- Custom cache: add question+answer → asking that exact question with caching on returns the hand-written answer with 0 tokens; edit rewrites it; editing the question re-keys the entry.
+- 32/32 automated checks + scanned-PDF OCR upload (2% → 100% extraction).
+
+## v1.1.3 — Remove pre-coded "fast answers" entirely; every answer is AI-generated (2026-08-18)
+
+### Removed
+- **Pre-coded/hardcoded answers**: the deterministic fast-path is gone from the backend. All persona/"who are you" replies, greetings, order-tracking lookups, budget/cheapest math, catalog stock/price lookups, and closest-match answers were hardcoded, ecommerce-specific rules that returned instant 0-token replies without the LLM. The whole fast-path (25 helper functions + regexes, plus the `use_deterministic` request flag and the per-app `deterministic_enabled` toggle) is deleted. Every answer now goes through RAG + LLM.
+- **"Answer mode" toggle from the sidebar**: `deterministic_enabled` is removed from the app model, schema, create/update endpoints, DB migration, and the UI (button + hint). The chat token badge now always reads `AI · N tokens` (the `pre-made · 0 tokens` case no longer exists).
+- Kept: `_REFUND_INTENT_RE` policy routing (wider search + topical boosting for refund/return/policy questions) — it is not part of the fast-path.
+
+### Verified
+- `deterministic_enabled` / `use_deterministic` absent from API responses, schema, and UI markup.
+- Greeting ("hi") → LLM answer (~1.8k tokens in, ~8s), not a pre-made reply.
+- Order tracking and persona questions → LLM answers (tokens consumed), never 0-token fast-path.
+- Rate-limit (429) requests fall back gracefully to a context-based answer with the on-screen error.
+
 ## v1.1.2 — One Fast-answer toggle + visible token usage (2026-08-18)
 
 ### Fixed

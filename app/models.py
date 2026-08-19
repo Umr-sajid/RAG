@@ -50,9 +50,6 @@ class App(Base):
     webhook_verify_token: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     webhook_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
     system_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    deterministic_enabled: Mapped[bool] = mapped_column(
-        BOOLEAN, default=False
-    )
     llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
     llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)

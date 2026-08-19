@@ -1,5 +1,6 @@
 """Router for Multi-Tenant Apps management CRUD operations."""
 
+import logging
 import secrets
 from typing import List
 from uuid import UUID
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_db
+from app.database import get_db, get_redis
 from app.models import App, GlobalSetting
 from app.schemas import (
     AppCreate,
@@ -24,7 +25,10 @@ from app.schemas import (
     WebhookConfigResponse,
     WebhookUpdate,
 )
+from app.services import caching
 from app.services.generation import list_llm_models, test_llm_connection
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/apps", tags=["Multi-Tenant Apps"])
 
@@ -32,14 +36,17 @@ router = APIRouter(prefix="/apps", tags=["Multi-Tenant Apps"])
 def _enforce_llm_exclusivity(obj):
     """Make cloud/local mutually exclusive on a row.
 
-    - ``llm_connection == 'cloud'`` → a cloud API key on the default provider;
-      the Base URL is cleared (empty = default provider).
+    - ``llm_connection == 'cloud'`` → an API key for an OpenAI-compatible
+      provider. The Base URL is OPTIONAL: empty means the built-in default
+      provider (e.g. Gemini), a value (e.g. ``https://openrouter.ai/api/v1``)
+      selects a different provider. Kept so OpenRouter / any custom provider
+      keys work.
     - ``llm_connection == 'local'`` → a self-hosted Base URL; the API key is
       cleared (local LLaMA/Ollama need none).
     """
     conn = getattr(obj, "llm_connection", None)
     if conn == "cloud":
-        obj.llm_base_url = None
+        pass  # Base URL stays (optional provider override)
     elif conn == "local":
         obj.llm_api_key = None
 
@@ -72,7 +79,6 @@ async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
         max_agent_tool_calls=payload.max_agent_tool_calls,
         regex_boost_patterns=regex_patterns_json,
         cache_enabled=payload.cache_enabled,
-        deterministic_enabled=payload.deterministic_enabled,
     )
 
     db.add(app)
@@ -213,6 +219,22 @@ async def update_app(
 
     _enforce_llm_exclusivity(app)
 
+    # Disabling an app is a security action: rotate the API key and webhook
+    # tokens so anything holding the old credentials dies immediately, turn the
+    # webhook off, and purge the cache (it regenerates on re-enable). The app's
+    # documents/chunks are KEPT — a disabled app can be re-enabled with all its
+    # knowledge intact. Enable does NOT rotate (the tenant keeps their key).
+    if update_data.get("enabled") is False:
+        app.api_key = f"rag_sk_{secrets.token_urlsafe(32)}"
+        app.webhook_token = f"rag_wh_{secrets.token_urlsafe(32)}"
+        app.webhook_verify_token = secrets.token_urlsafe(16)
+        app.webhook_enabled = False
+        try:
+            redis = await get_redis()
+            await caching.invalidate_app_cache(redis, str(app.id))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not clear cache while disabling app %s: %s", app.id, e)
+
     await db.commit()
     await db.refresh(app)
     return app
@@ -236,6 +258,14 @@ async def delete_app(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+
+    # Full teardown: purge the app's Redis cache + deny-set, then delete the
+    # row (documents/chunks/logs cascade via FK).
+    try:
+        redis = await get_redis()
+        await caching.invalidate_app_cache(redis, str(app.id))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Could not clear cache while deleting app %s: %s", app.id, e)
 
     await db.delete(app)
     await db.commit()
