@@ -22,9 +22,10 @@ from app.schemas import QueryRequest, QueryResponse, SourceChunk, UsageInfo
 from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
 from app.services.embedding import embed_query
-from app.services.generation import build_context, generate_answer
+from app.services.generation import DEFAULT_SYSTEM_PROMPT, build_context, generate_answer
 from app.services.reranking import rerank_chunks, rerank_chunks_local
 from app.services.retrieval import hybrid_search
+from app.utils import count_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,70 @@ def _greeting_fallback(query: str) -> str:
     if "how are you" in q:
         return "I'm doing great, thanks for asking! How can I help you today?"
     return "Hello! How can I help you today?"
+
+
+# Conversation memory: how many recent exchanges to feed the LLM so it keeps
+# track of what is going on in the chat, and the token budget for that block.
+CONVERSATION_HISTORY_PAIRS = 10
+CONVERSATION_HISTORY_MAX_TOKENS = 2000
+
+
+async def _load_conversation_history(
+    db: AsyncSession,
+    app_id: UUID,
+    pairs: int = CONVERSATION_HISTORY_PAIRS,
+    max_tokens: int = CONVERSATION_HISTORY_MAX_TOKENS,
+) -> str:
+    """Return the last ``pairs`` customer-question + AI-answer exchanges.
+
+    The current query is stored only AFTER it is answered, so at generation time
+    this is always the *previous* conversation. Oldest entries are dropped first
+    when the block exceeds ``max_tokens`` so the freshest context always fits.
+    """
+    res = await db.execute(
+        select(Message.content, Message.role)
+        .where(Message.app_id == app_id)
+        .order_by(Message.id.desc())
+        .limit(pairs * 2)
+    )
+    rows = res.all()
+    if not rows:
+        return ""
+    lines: List[str] = []
+    used = 0
+    for content, role in rows:  # newest-first already
+        prefix = "Customer" if role == "user" else "Assistant"
+        line = f"{prefix}: {content}\n"
+        cost = count_tokens(line)
+        if used + cost > max_tokens:
+            continue  # drop older messages beyond the budget, keep the newest
+        lines.append(line)
+        used += cost
+    if not lines:
+        return ""
+    lines.reverse()  # chronological, oldest first
+    return (
+        "[Conversation history — recent exchanges, oldest first]\n"
+        + "".join(lines)
+    )
+
+
+def _with_memory_instruction(system_prompt: Optional[str], history: str) -> str:
+    """Augment the answering system prompt so a follow-up that refers to the
+    current chat ('it', 'that', 'what did you just say') is answered from the
+    conversation history instead of an unrelated retrieved snippet."""
+    if not history:
+        return system_prompt or ""
+    instruction = (
+        "\n\n######### CONVERSATION MEMORY\n"
+        "A '[Conversation history]' block precedes the source context in the user "
+        "message. It is the verbatim record of your previous replies to this customer. "
+        "If the current question refers to a product, price, figure, or topic you just "
+        "discussed ('it', 'that', 'the one you mentioned', 'what did you just tell me'), "
+        "answer from the conversation history and treat it as ground truth — do not let "
+        "unrelated retrieved snippets override it."
+    )
+    return (system_prompt or DEFAULT_SYSTEM_PROMPT) + instruction
 def _sources_json(sources: List[SourceChunk]) -> List[dict]:
     """Compact source list for conversation persistence (no heavy content)."""
     return [
@@ -331,17 +396,22 @@ async def run_query(
             cached_payload["cached"] = True
             return cached_payload
 
+    # Conversation memory: always feed the last few exchanges to the LLM so it
+    # remembers what is going on in the chat (fresh questions get fresh context;
+    # cached hits above return early and don't need it).
+    history = await _load_conversation_history(db, app.id)
+
     # 1b. Pure greeting/smalltalk short-circuit — AI-generated warm reply, no
     #     search/embedding needed (the cache read above already applied).
     if greeting_intent:
         try:
             gen_res = await generate_answer(
                 query=query_text,
-                context="",
+                context=history,
                 max_tokens=120,
                 app_name=app.name,
                 timeout=generation_timeout,
-                system_prompt=GREETING_SYSTEM_PROMPT,
+                system_prompt=_with_memory_instruction(GREETING_SYSTEM_PROMPT, history),
                 llm_config=llm_config,
             )
         except Exception as exc:
@@ -380,6 +450,7 @@ async def run_query(
                     query=query_text,
                     query_embedding=query_embedding,
                     llm_config=llm_config,
+                    history=history,
                 )
             except Exception as exc:
                 # Answering-LLM failures inside the agentic loop must surface as a
@@ -433,35 +504,44 @@ async def run_query(
                 exact_match_lookup=exact_enabled,
             )
 
-            # Reranking (local cross-encoder by default; LLM fallback) — skipped when an exact match was found (authoritative)
+            # Reranking (local cross-encoder by default; LLM fallback) — skipped when an exact match was found (authoritative).
+            # Only the top of the retrieval pool is reranked: the local
+            # cross-encoder costs ~160ms/chunk on CPU, so reranking all 40
+            # policy-pool candidates alone takes ~6s. The RRF order already
+            # surfaces the relevant chunks, so capping the pool keeps quality
+            # while cutting the response time dramatically.
+            rerank_pool = candidates[: max(rerank_k + 4, 12)]
             if exact_match:
-                reranked = candidates[:rerank_k]
+                reranked = rerank_pool[:rerank_k]
             else:
                 if get_settings().RERANK_USE_LOCAL:
                     try:
                         reranked = await rerank_chunks_local(
                             query=query_text,
-                            candidates=candidates,
+                            candidates=rerank_pool,
                             top_k=rerank_k,
                         )
                     except Exception as exc:  # noqa: BLE001
                         logger.warning("Local rerank failed (%s); using LLM rerank", exc)
                         reranked = await rerank_chunks(
                             query=query_text,
-                            candidates=candidates,
+                            candidates=rerank_pool,
                             top_k=rerank_k,
                         )
                 else:
                     reranked = await rerank_chunks(
                         query=query_text,
-                        candidates=candidates,
+                        candidates=rerank_pool,
                         top_k=rerank_k,
                     )
 
-            # Context assembly capped at max_context_tokens
+            # Context assembly capped at max_context_tokens. Conversation memory
+            # is always included first so the AI remembers what is going on.
             context_str, used_chunk_ids = build_context(
                 reranked, max_tokens=context_budget
             )
+            if history:
+                context_str = f"{history}\n\n{context_str}".strip()
 
             # Happy-path: no usable context — never let the LLM hallucinate.
             if not context_str.strip():
@@ -483,7 +563,9 @@ async def run_query(
                         max_tokens=app.max_output_tokens or 800,
                         app_name=app.name,
                         timeout=generation_timeout,
-                        system_prompt=app.system_prompt or None,
+                        system_prompt=_with_memory_instruction(
+                            app.system_prompt or None, history
+                        ),
                         llm_config=llm_config,
                     )
                 except Exception as exc:

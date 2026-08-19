@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.5.1 — Conversation memory + fast answers (2026-08-19)
+
+### New
+- **Conversation memory**: every answer is generated with the last **10 customer question + AI answer exchanges** for the app (capped at ~2000 tokens) so the AI remembers what is going on in the chat. Works in simple RAG, agentic, and greeting paths. Verified live: "what is the cheapest keyboard you have?" → *Zenith Mechanical Keyboard E65, $83.05*; "how much does **that one** cost?" → *the Zenith Mechanical Keyboard E65 is priced at 83.05 dollars*.
+- **Memory-aware prompting**: a CONVERSATION MEMORY instruction tells the LLM to answer referential follow-ups ("it", "that", "what did you just say") from the conversation history rather than an unrelated retrieved snippet.
+
+### Fixed
+- **Average answer time dropped from 10s+ to ~3.5–5.5s (RAG) and ~1s (greetings)**.
+  - The global AI model was `models/gemini-3.5-flash`, whose free tier allows only 20 requests/day; once exhausted it stalled and returned truncated answers (e.g. greetings cut to "Hello! How can"). Switched to `gemini-flash-lite-latest`.
+  - The local cross-encoder reranked the full 40-chunk policy pool (~160 ms/chunk ≈ 6.5s); the rerank pool is now capped at 12 with no quality loss.
+
+### Verified
+- Greetings complete and ~1s: "hello" → *Hello! Please let me know if you would like to explore any of our other products or services today.*
+- Eval suite: 4/4 PASS, 100% precision, ~2s average latency.
+
 ## v1.5.0 — AI greetings + custom cache Q&A (2026-08-19)
 
 ### New

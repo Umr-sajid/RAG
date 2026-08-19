@@ -12,11 +12,29 @@ from app.config import get_settings
 from app.models import App
 from app.schemas import ChunkScore
 from app.services.embedding import embed_query
-from app.services.generation import build_context, generate_answer
+from app.services.generation import DEFAULT_SYSTEM_PROMPT, build_context, generate_answer
 from app.services.reranking import rerank_chunks
 from app.services.retrieval import hybrid_search
 
 logger = logging.getLogger(__name__)
+
+
+def _with_memory_instruction(system_prompt: str | None, history: str) -> str:
+    """Augment the answering system prompt so follow-ups that refer back to the
+    current chat are answered from the conversation history, not an unrelated
+    retrieved snippet."""
+    if not history:
+        return system_prompt or ""
+    instruction = (
+        "\n\n######### CONVERSATION MEMORY\n"
+        "A '[Conversation history]' block precedes the source context in the user "
+        "message. It is the verbatim record of your previous replies to this customer. "
+        "If the current question refers to a product, price, figure, or topic you just "
+        "discussed ('it', 'that', 'the one you mentioned', 'what did you just tell me'), "
+        "answer from the conversation history and treat it as ground truth — do not let "
+        "unrelated retrieved snippets override it."
+    )
+    return (system_prompt or DEFAULT_SYSTEM_PROMPT) + instruction
 
 
 def _generation_timeout(llm_config: dict | None) -> float:
@@ -38,6 +56,7 @@ async def agentic_query(
     query: str,
     query_embedding: List[float],
     llm_config: dict | None = None,
+    history: str = "",
 ) -> dict[str, Any]:
     """Execute Agentic RAG workflow.
 
@@ -90,7 +109,8 @@ async def agentic_query(
         prompt = (
             f"USER QUERY: {query}\n\n"
             f"INITIAL RETRIEVED CONTEXT:\n{initial_context}\n\n"
-            "Based on the initial context above, evaluate if additional specific sub-queries are needed to answer the user query completely.\n"
+            + (f"CONVERSATION HISTORY:\n{history}\n\n" if history else "")
+            + "Based on the initial context above, evaluate if additional specific sub-queries are needed to answer the user query completely.\n"
             f"If more information is needed, generate up to {max_tool_calls} targeted sub-queries.\n"
             "Return a JSON object with a 'sub_queries' array of strings. If no further queries are needed, return an empty array."
         )
@@ -152,13 +172,15 @@ async def agentic_query(
     context_str, used_chunk_ids = build_context(
         final_chunks, max_tokens=app.max_context_tokens or 2500
     )
+    if history:
+        context_str = f"{history}\n\n{context_str}".strip()
 
     gen_res = await generate_answer(
         query=query,
         context=context_str,
         max_tokens=app.max_output_tokens or 800,
         app_name=app.name,
-        system_prompt=app.system_prompt or None,
+        system_prompt=_with_memory_instruction(app.system_prompt or None, history),
         llm_config=llm_config,
         timeout=_generation_timeout(llm_config),
     )
