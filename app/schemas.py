@@ -25,6 +25,9 @@ class AppCreate(BaseModel):
     max_agent_tool_calls: int = Field(default=2, ge=0, le=5)
     regex_boost_patterns: List[RegexBoostPattern] = Field(default_factory=list)
     cache_enabled: bool = Field(default=True, description="Master switch: when off, responses are neither read from nor written to the Redis cache")
+    cache_store_default: bool = Field(default=False, description="Per-app default for 'Cache Qs': whether responses are saved to the cache by default (request-level store_cache overrides)")
+    cache_use_default: bool = Field(default=False, description="Per-app default for 'Use cache': whether cached answers are reused by default (request-level use_cache overrides)")
+    history_pairs_default: int = Field(default=10, ge=1, le=1000, description="Per-app default memory depth: how many past question+answer exchanges feed the LLM (request-level history_pairs overrides)")
     system_prompt: Optional[str] = Field(None, description="Custom assistant system prompt. None uses the built-in default.")
     llm_base_url: Optional[str] = Field(None, max_length=500, description="Per-app LLM base URL override (OpenAI-compatible, e.g. a local LLaMA server)")
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Per-app LLM API key override")
@@ -45,6 +48,9 @@ class AppUpdate(BaseModel):
     max_agent_tool_calls: Optional[int] = Field(None, ge=0, le=5)
     regex_boost_patterns: Optional[List[RegexBoostPattern]] = None
     cache_enabled: Optional[bool] = None
+    cache_store_default: Optional[bool] = Field(None, description="Per-app default for 'Cache Qs' (server-side; request-level store_cache overrides)")
+    cache_use_default: Optional[bool] = Field(None, description="Per-app default for 'Use cache' (server-side; request-level use_cache overrides)")
+    history_pairs_default: Optional[int] = Field(None, ge=1, le=1000, description="Per-app default memory depth (server-side; request-level history_pairs overrides)")
     system_prompt: Optional[str] = Field(None, max_length=20000, description="Custom assistant system prompt; empty string resets to the built-in default")
     llm_base_url: Optional[str] = Field(None, max_length=500, description="Per-app LLM base URL override; empty string clears the override")
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Per-app LLM API key override; empty string clears the override")
@@ -66,6 +72,9 @@ class AppResponse(BaseModel):
     max_agent_tool_calls: int
     regex_boost_patterns: List[Dict[str, Any]]
     cache_enabled: bool
+    cache_store_default: bool
+    cache_use_default: bool
+    history_pairs_default: int
     system_prompt: Optional[str] = None
     llm_base_url: Optional[str] = None
     llm_api_key: Optional[str] = None

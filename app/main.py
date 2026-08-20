@@ -73,6 +73,23 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure apps.cache_enabled column: %s", e)
 
     try:
+        # Ensure per-app default chat behavior columns (idempotent for existing
+        # DBs): Cache Qs (store), Use cache (read), memory depth (history pairs).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS cache_store_default BOOLEAN DEFAULT false"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS cache_use_default BOOLEAN DEFAULT false"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS history_pairs_default INTEGER DEFAULT 10"
+            ))
+        logger.info("apps per-app default chat behavior columns ready.")
+    except Exception as e:
+        logger.warning("Could not ensure apps default chat behavior columns: %s", e)
+
+    try:
         # Ensure per-app webhook columns (idempotent for existing DBs).
         async with engine.begin() as conn:
             await conn.execute(text(
@@ -178,7 +195,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Centralized Multi-Tenant RAG Microservice",
     description="Multi-Tenant Hybrid RAG + Agentic RAG Microservice optimized for low-resource ARM deployment.",
-    version="1.5.5",
+    version="1.5.6",
     lifespan=lifespan,
     # Disable auto docs so schemas/endpoints are not publicly enumerable.
     docs_url=None,

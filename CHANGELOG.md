@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.5.6 — Per-app defaults for cache & memory (2026-08-20)
+
+### Added
+- The console "Cache Qs", "Use cache" and "Memory depth" controls are now
+  **per-app server-side settings** (stored on the app), not just browser-local.
+  Toggling them in the console persists to the backend (`PUT /apps/{id}`), and
+  the buttons are seeded from the server on app select.
+- The `/query` API **and** the webhook automatically use each app's defaults:
+  a simple webhook payload `{"message": "..."}` now respects that app's
+  Cache Qs / Use cache / memory-depth settings — differently per app — with no
+  extra fields needed.
+- Per-request values still win: an explicit `use_cache`, `store_cache`,
+  `history_pairs` (or webhook `session_id`) in the payload overrides the app
+  default for that single call.
+- Existing apps default to `off / off / 10` — identical to prior behavior.
+
 ## v1.5.5 — Full-featured curl examples + webhook feature flags (2026-08-20)
 
 ### Added

@@ -751,6 +751,25 @@ function populateMemorySelect() {
   const cur = getMemory(state.appId);
   sel.value = MEMORY_OPTIONS.includes(cur) ? String(cur) : "custom";
 }
+// Persist a per-app default (Cache Qs / Use cache / memory depth) server-side so
+// the webhook and /query API use it automatically for THIS app only. The console
+// still sends explicit values per request; these are the app-level defaults.
+async function saveAppPref(fields) {
+  try {
+    return await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify(fields) });
+  } catch (e) {
+    toast("Could not save app setting: " + e.message);
+    throw e;
+  }
+}
+// Seed the console's local toggles from the app's server-side defaults so the
+// buttons always reflect what the webhook / API will actually do.
+function seedAppPrefs(a) {
+  if (typeof a.cache_store_default === "boolean") localStorage.setItem(cacheStoreKey(a.id), a.cache_store_default ? "1" : "0");
+  if (typeof a.cache_use_default === "boolean") localStorage.setItem(cacheUseKey(a.id), a.cache_use_default ? "1" : "0");
+  if (typeof a.history_pairs_default === "number" && a.history_pairs_default >= 1 && a.history_pairs_default <= MEMORY_MAX)
+    localStorage.setItem(memoryKey(a.id), String(a.history_pairs_default));
+}
 
 /* ---------------- helpers ---------------- */
 function toast(msg, type = "error", ms = 3800) {
@@ -1035,6 +1054,7 @@ async function selectApp(id, nameHint) {
     $("btnCacheStore").style.display = "";
     $("btnCacheUse").style.display = "";
     $("selMemory").style.display = "";
+    seedAppPrefs(a);
     renderCacheToggleLabels();
     toast("App selected: " + a.name, "ok", 2200);
     loadApps();
@@ -1090,6 +1110,8 @@ $("btnCreateApp").onclick = async () => {
     $("btnCacheStore").style.display = "";
     $("btnCacheUse").style.display = "";
     $("selMemory").style.display = "";
+    seedAppPrefs(a);
+    renderCacheToggleLabels();
     localStorage.setItem("rag_key_" + a.id, a.api_key);
     localStorage.setItem("rag_app", a.id);
     $("appId").value = a.id;
@@ -1372,19 +1394,33 @@ function renderCacheToggleLabels() {
   u.classList.toggle("primary", use);
   populateMemorySelect();
 }
-$("btnCacheStore").onclick = () => {
+$("btnCacheStore").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
   const next = !getCacheStore(state.appId);
+  const prev = !next;
   localStorage.setItem(cacheStoreKey(state.appId), next ? "1" : "0");
   renderCacheToggleLabels();
-  toast(next ? "Cache questions ON for this app — question+answer will be saved for reuse" : "Cache questions OFF for this app — nothing gets cached (default)", "ok", 2600);
+  try {
+    await saveAppPref({ cache_store_default: next });
+    toast(next ? "Cache Qs ON for this app — webhook & API will save answers to cache" : "Cache Qs OFF for this app — nothing gets cached", "ok", 2600);
+  } catch {
+    localStorage.setItem(cacheStoreKey(state.appId), prev ? "1" : "0");
+    renderCacheToggleLabels();
+  }
 };
-$("btnCacheUse").onclick = () => {
+$("btnCacheUse").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
   const next = !getCacheUse(state.appId);
+  const prev = !next;
   localStorage.setItem(cacheUseKey(state.appId), next ? "1" : "0");
   renderCacheToggleLabels();
-  toast(next ? "Use cached answers ON for this app — repeated questions reuse cached answers" : "Use cached answers OFF for this app — every question gets a fresh answer (default)", "ok", 2600);
+  try {
+    await saveAppPref({ cache_use_default: next });
+    toast(next ? "Use cache ON for this app — webhook & API reuse cached answers" : "Use cache OFF for this app — every question gets a fresh answer", "ok", 2600);
+  } catch {
+    localStorage.setItem(cacheUseKey(state.appId), prev ? "1" : "0");
+    renderCacheToggleLabels();
+  }
 };
 
 function openMemoryModal() {
@@ -1395,16 +1431,23 @@ function openMemoryModal() {
   setTimeout(() => $("memInput").focus(), 50);
 }
 function closeMemoryModal() { $("memScrim").style.display = "none"; }
+async function setMemoryDepth(v, msg) {
+  const prev = localStorage.getItem(memoryKey(state.appId));
+  localStorage.setItem(memoryKey(state.appId), String(v));
+  populateMemorySelect();
+  try {
+    await saveAppPref({ history_pairs_default: v });
+    toast(msg, "ok", 2600);
+  } catch {
+    if (prev) localStorage.setItem(memoryKey(state.appId), prev); else localStorage.removeItem(memoryKey(state.appId));
+    populateMemorySelect();
+  }
+}
 $("selMemory").onchange = () => {
   if (!state.appId) return toast("Select an app first");
   const v = $("selMemory").value;
-  if (v === "custom") {
-    openMemoryModal();
-  } else {
-    localStorage.setItem(memoryKey(state.appId), v);
-    populateMemorySelect();
-    toast("Memory depth set to " + v + " past exchanges for this app", "ok", 2200);
-  }
+  if (v === "custom") { openMemoryModal(); return; }
+  setMemoryDepth(parseInt(v, 10), "Memory depth set to " + v + " for this app — webhook & API use it too");
 };
 $("memCancel").onclick = () => { closeMemoryModal(); populateMemorySelect(); };
 $("memSave").onclick = () => {
@@ -1412,10 +1455,8 @@ $("memSave").onclick = () => {
   if (!Number.isInteger(v) || v < 1 || v > MEMORY_MAX) {
     return toast("Enter a whole number between 1 and " + MEMORY_MAX);
   }
-  localStorage.setItem(memoryKey(state.appId), String(v));
   closeMemoryModal();
-  populateMemorySelect();
-  toast("Memory depth set to " + v + " past exchanges for this app", "ok", 2200);
+  setMemoryDepth(v, "Memory depth set to " + v + " for this app — webhook & API use it too");
 };
 $("memScrim").addEventListener("click", (e) => { if (e.target === $("memScrim")) { closeMemoryModal(); populateMemorySelect(); } });
 

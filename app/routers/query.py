@@ -363,11 +363,19 @@ async def run_query(
         except Exception:  # noqa: BLE001
             pass
 
+    # Per-app defaults for cache and memory behavior. Each app stores its own
+    # 'Cache Qs' (store), 'Use cache' (read), and memory-depth defaults set from
+    # the console; any explicit request-level value overrides them. The master
+    # cache_enabled switch still gates everything below.
+    use_cache = request.use_cache if request.use_cache is not None else app.cache_use_default
+    store_cache = request.store_cache if request.store_cache is not None else app.cache_store_default
+    history_pairs = request.history_pairs or app.history_pairs_default or CONVERSATION_HISTORY_PAIRS
+
     # 1. Check Redis Cache — only if the app has caching enabled AND the request
     # explicitly asked to reuse cached answers (chat "use cached" on). No cache
     # read happens by default — fresh answers are always generated unless the
     # caller opts in with use_cache: true.
-    if app.cache_enabled and request.use_cache is True:
+    if app.cache_enabled and use_cache:
         cached_payload = await get_cached_response(redis, str(app.id), query_text)
         if cached_payload:
             elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -412,7 +420,7 @@ async def run_query(
         db,
         app.id,
         request.session_id,
-        pairs=request.history_pairs or CONVERSATION_HISTORY_PAIRS,
+        pairs=history_pairs,
     )
 
     # 1b. Pure greeting/smalltalk short-circuit — AI-generated warm reply, no
@@ -645,7 +653,7 @@ async def run_query(
         or answer.startswith("Here's the most relevant information I found")
         or not answer.strip()
     )
-    if not low_quality and app.cache_enabled and request.store_cache is True:
+    if not low_quality and app.cache_enabled and store_cache:
         await set_cached_response(redis, str(app.id), query_text, response_obj.model_dump(mode="json"), ttl=ttl)
 
     # 5. Log usage in PostgreSQL database
