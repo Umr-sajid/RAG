@@ -228,8 +228,16 @@ async def webhook_receive(
     # request is answered statelessly, so it never reads another user's history.
     session_id = _extract_session(body)
 
+    # Optional memory depth override (how many past exchanges to feed the LLM).
+    # The schema clamps to 1..1000; anything invalid is ignored (default 10).
+    history_pairs = None
+    if isinstance(body, dict):
+        hp = body.get("history_pairs")
+        if isinstance(hp, int) and not isinstance(hp, bool) and 1 <= hp <= 1000:
+            history_pairs = hp
+
     result = await run_query(
-        QueryRequest(query=text, session_id=session_id),
+        QueryRequest(query=text, session_id=session_id, history_pairs=history_pairs),
         app=app,
         db=db,
         redis=redis,

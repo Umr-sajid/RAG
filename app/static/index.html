@@ -527,6 +527,7 @@
       <span class="title" id="chatTitle">Ask your data</span>
       <button class="btn sm" id="btnCacheStore" title="Cache questions: on = save this question+answer to the cache, off = never cache (default)" style="display:none">Cache Qs: off</button>
       <button class="btn sm" id="btnCacheUse" title="Use cached answers: on = reuse cached answers when available, off = always a fresh answer (default)" style="display:none">Use cache: off</button>
+      <select id="selMemory" class="btn sm" title="How many previous question+answer exchanges the AI remembers per chat (memory depth). Custom lets you set any number up to 1000." style="display:none;width:auto;padding:4px 8px;appearance:auto"></select>
       <button class="btn sm" id="btnClearChat">Clear chat</button>
     </div>
     <div id="messages">
@@ -560,6 +561,23 @@
     <div class="m-foot">
       <button class="btn" id="cfCancel">Cancel</button>
       <button class="btn danger" id="cfOk">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- custom memory depth modal -->
+<div class="scrim" id="memScrim">
+  <div class="modal" style="max-width:400px">
+    <div class="m-head">
+      <span class="m-title">Custom memory depth</span>
+    </div>
+    <div class="m-body" style="min-height:0">
+      <p style="margin:0 0 8px;color:var(--muted);font-size:12px">How many previous question+answer exchanges should the AI remember per chat? (1–1000)</p>
+      <input type="number" id="memInput" min="1" max="1000" step="1" value="15" spellcheck="false" style="width:100%;box-sizing:border-box">
+    </div>
+    <div class="m-foot">
+      <button class="btn" id="memCancel">Cancel</button>
+      <button class="btn primary" id="memSave">Save</button>
     </div>
   </div>
 </div>
@@ -708,6 +726,31 @@ function cacheStoreKey(id) { return "rag_cache_store_" + id; }
 function cacheUseKey(id) { return "rag_cache_use_" + id; }
 function getCacheStore(id) { return localStorage.getItem(cacheStoreKey(id)) === "1"; }
 function getCacheUse(id) { return localStorage.getItem(cacheUseKey(id)) === "1"; }
+// Per-app memory depth (how many past question+answer exchanges are fed to the
+// LLM). Persisted per app so each app keeps its OWN choice. Default = 10.
+const MEMORY_OPTIONS = [5, 10, 15, 20, 25, 30];
+const MEMORY_DEFAULT = 10;
+const MEMORY_MAX = 1000;
+function memoryKey(id) { return "rag_memory_" + id; }
+function getMemory(id) {
+  const v = parseInt(localStorage.getItem(memoryKey(id)), 10);
+  return Number.isInteger(v) && v >= 1 && v <= MEMORY_MAX ? v : MEMORY_DEFAULT;
+}
+function populateMemorySelect() {
+  const sel = $("selMemory");
+  if (!sel.options.length) {
+    for (const n of MEMORY_OPTIONS) {
+      const o = document.createElement("option");
+      o.value = String(n); o.textContent = "Memory: " + n;
+      sel.appendChild(o);
+    }
+    const c = document.createElement("option");
+    c.value = "custom"; c.textContent = "Memory: custom…";
+    sel.appendChild(c);
+  }
+  const cur = getMemory(state.appId);
+  sel.value = MEMORY_OPTIONS.includes(cur) ? String(cur) : "custom";
+}
 
 /* ---------------- helpers ---------------- */
 function toast(msg, type = "error", ms = 3800) {
@@ -991,6 +1034,7 @@ async function selectApp(id, nameHint) {
     $("btnEnabledApp").classList.toggle("primary", a.enabled !== false);
     $("btnCacheStore").style.display = "";
     $("btnCacheUse").style.display = "";
+    $("selMemory").style.display = "";
     renderCacheToggleLabels();
     toast("App selected: " + a.name, "ok", 2200);
     loadApps();
@@ -1017,6 +1061,7 @@ async function deleteApp(id, name) {
           $("btnEnabledApp").style.display = "none";
           $("btnCacheStore").style.display = "none";
           $("btnCacheUse").style.display = "none";
+          $("selMemory").style.display = "none";
           renderWebhook(null);
           $("appName").placeholder = "New app name, e.g. gym";
           $("btnRenameApp").style.display = "none";
@@ -1044,6 +1089,7 @@ $("btnCreateApp").onclick = async () => {
     state.appId = a.id; state.apiKey = a.api_key; state.appName = a.name;
     $("btnCacheStore").style.display = "";
     $("btnCacheUse").style.display = "";
+    $("selMemory").style.display = "";
     localStorage.setItem("rag_key_" + a.id, a.api_key);
     localStorage.setItem("rag_app", a.id);
     $("appId").value = a.id;
@@ -1324,6 +1370,7 @@ function renderCacheToggleLabels() {
   const u = $("btnCacheUse");
   u.textContent = use ? "Use cache: on" : "Use cache: off";
   u.classList.toggle("primary", use);
+  populateMemorySelect();
 }
 $("btnCacheStore").onclick = () => {
   if (!state.appId) return toast("Select an app first");
@@ -1339,6 +1386,38 @@ $("btnCacheUse").onclick = () => {
   renderCacheToggleLabels();
   toast(next ? "Use cached answers ON for this app — repeated questions reuse cached answers" : "Use cached answers OFF for this app — every question gets a fresh answer (default)", "ok", 2600);
 };
+
+function openMemoryModal() {
+  if (!state.appId) return toast("Select an app first");
+  $("memInput").value = getMemory(state.appId);
+  $("memScrim").style.display = "flex";
+  $("memInput").select();
+  setTimeout(() => $("memInput").focus(), 50);
+}
+function closeMemoryModal() { $("memScrim").style.display = "none"; }
+$("selMemory").onchange = () => {
+  if (!state.appId) return toast("Select an app first");
+  const v = $("selMemory").value;
+  if (v === "custom") {
+    openMemoryModal();
+  } else {
+    localStorage.setItem(memoryKey(state.appId), v);
+    populateMemorySelect();
+    toast("Memory depth set to " + v + " past exchanges for this app", "ok", 2200);
+  }
+};
+$("memCancel").onclick = () => { closeMemoryModal(); populateMemorySelect(); };
+$("memSave").onclick = () => {
+  const v = parseInt($("memInput").value, 10);
+  if (!Number.isInteger(v) || v < 1 || v > MEMORY_MAX) {
+    return toast("Enter a whole number between 1 and " + MEMORY_MAX);
+  }
+  localStorage.setItem(memoryKey(state.appId), String(v));
+  closeMemoryModal();
+  populateMemorySelect();
+  toast("Memory depth set to " + v + " past exchanges for this app", "ok", 2200);
+};
+$("memScrim").addEventListener("click", (e) => { if (e.target === $("memScrim")) { closeMemoryModal(); populateMemorySelect(); } });
 
 /* ---------------- AI / LLM API modal ---------------- */
 let _apiAppsCache = [];
@@ -1829,7 +1908,7 @@ async function sendQuery() {
   const btn = $("btnSend");
   btn.disabled = true;
   try {
-  const body = { query: q, session_id: consoleSession(state.appId), use_cache: getCacheUse(state.appId), store_cache: getCacheStore(state.appId) };
+  const body = { query: q, session_id: consoleSession(state.appId), history_pairs: getMemory(state.appId), use_cache: getCacheUse(state.appId), store_cache: getCacheStore(state.appId) };
     const d = await api("/query/" + state.appId, {
       method: "POST",
       headers: { "X-API-Key": state.apiKey },

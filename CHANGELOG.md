@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.5.4 — Configurable memory depth (2026-08-20)
+
+### Added
+- New "Memory" dropdown in the console chat header (next to the cache toggles
+  and Clear chat) to control how many previous question+answer exchanges are fed
+  to the AI per chat. Options: 5, 10, 15, 20, 25, 30, or Custom (any whole number
+  from 1 to 1000). Per-app setting, persisted in the browser.
+- Backend now honors an optional `history_pairs` field on `/query` requests and
+  webhook payloads (default 10, clamped to 1–1000; invalid values are ignored).
+  Still fully isolated per `session_id` — the memory depth only widens the
+  context window, never crosses between users.
+
 ## v1.5.3 — Console chat memory + fixed curl examples (2026-08-19)
 
 ### Fixed

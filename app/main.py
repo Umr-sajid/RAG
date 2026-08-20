@@ -178,7 +178,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Centralized Multi-Tenant RAG Microservice",
     description="Multi-Tenant Hybrid RAG + Agentic RAG Microservice optimized for low-resource ARM deployment.",
-    version="1.5.3",
+    version="1.5.4",
     lifespan=lifespan,
     # Disable auto docs so schemas/endpoints are not publicly enumerable.
     docs_url=None,

@@ -408,7 +408,12 @@ async def run_query(
     # remembers what is going on in the chat (fresh questions get fresh context;
     # cached hits above return early and don't need it). Scoped to the caller's
     # session_id — no session_id means a stateless, memory-free request.
-    history = await _load_conversation_history(db, app.id, request.session_id)
+    history = await _load_conversation_history(
+        db,
+        app.id,
+        request.session_id,
+        pairs=request.history_pairs or CONVERSATION_HISTORY_PAIRS,
+    )
 
     # 1b. Pure greeting/smalltalk short-circuit — AI-generated warm reply, no
     #     search/embedding needed (the cache read above already applied).

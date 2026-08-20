@@ -169,6 +169,14 @@ class QueryRequest(BaseModel):
         "Conversation memory is isolated per session_id — requests without one are "
         "answered statelessly and never read another person's history.",
     )
+    history_pairs: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=1000,
+        description="How many recent question+answer exchanges to feed the LLM as "
+        "conversation memory (applies when session_id is present). Defaults to 10 "
+        "when omitted. Max 1000.",
+    )
 
 
 class SourceChunk(BaseModel):
