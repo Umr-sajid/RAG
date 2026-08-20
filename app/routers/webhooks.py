@@ -122,6 +122,31 @@ def _clean_session(sid: str) -> Optional[str]:
     return cleaned or None
 
 
+def _extract_optional_fields(payload: dict) -> dict:
+    """Pull optional per-request overrides from a webhook payload.
+
+    Only correct types are accepted; anything absent/invalid is simply skipped
+    so the webhook keeps working with a bare ``{"message": "..."}`` body.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    out: dict = {}
+    hp = payload.get("history_pairs")
+    if isinstance(hp, int) and not isinstance(hp, bool) and 1 <= hp <= 1000:
+        out["history_pairs"] = hp
+    for key in ("use_cache", "store_cache"):
+        v = payload.get(key)
+        if isinstance(v, bool):
+            out[key] = v
+    tk = payload.get("top_k")
+    if isinstance(tk, int) and not isinstance(tk, bool) and 1 <= tk <= 50:
+        out["top_k"] = tk
+    md = payload.get("mode")
+    if isinstance(md, str) and md in ("simple", "agentic"):
+        out["mode"] = md
+    return out
+
+
 def _extract_session(payload: dict) -> Optional[str]:
     """Derive a stable conversation-thread ID from the inbound payload.
 
@@ -228,16 +253,11 @@ async def webhook_receive(
     # request is answered statelessly, so it never reads another user's history.
     session_id = _extract_session(body)
 
-    # Optional memory depth override (how many past exchanges to feed the LLM).
-    # The schema clamps to 1..1000; anything invalid is ignored (default 10).
-    history_pairs = None
-    if isinstance(body, dict):
-        hp = body.get("history_pairs")
-        if isinstance(hp, int) and not isinstance(hp, bool) and 1 <= hp <= 1000:
-            history_pairs = hp
+    # Optional per-request overrides (cache flags, memory depth, retrieval).
+    opt = _extract_optional_fields(body)
 
     result = await run_query(
-        QueryRequest(query=text, session_id=session_id, history_pairs=history_pairs),
+        QueryRequest(query=text, session_id=session_id, **opt),
         app=app,
         db=db,
         redis=redis,

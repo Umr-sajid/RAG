@@ -1717,28 +1717,51 @@ function openCurlModal() {
   $("curlTitle").textContent = "curl examples — " + state.appName;
   const origin = location.origin;
   const q = "What is the status of order 12345?";
-  const cmdQuery = `curl -X POST "${origin}/query/${state.appId}" \\
-  -H "Content-Type: application/json" \\
-  -H "X-API-Key: ${state.apiKey}" \\
-  -d '{"query": "${q}"}'`;
+  const FEATURES = `# FEATURES (everything except the question is optional)\n` +
+    `#   session_id     same ID = same chat with memory; omit = stateless\n` +
+    `#   history_pairs  how many past Q&A exchanges the AI remembers (1-1000)\n` +
+    `#   use_cache      true = reuse cached answers | false = always fresh\n` +
+    `#   store_cache    true = save this Q&A for reuse | false = never cache\n` +
+    `#   top_k          how many source chunks to retrieve (1-50)\n`;
+  const cmdQuery = FEATURES +
+    `curl -X POST "${origin}/query/${state.appId}" \\\n` +
+    `  -H "Content-Type: application/json" \\\n` +
+    `  -H "X-API-Key: ${state.apiKey}" \\\n` +
+    `  -d '{\n` +
+    `    "query": "${q}",\n` +
+    `    "session_id": "web-visitor-123",\n` +
+    `    "history_pairs": 10,\n` +
+    `    "use_cache": false,\n` +
+    `    "store_cache": false,\n` +
+    `    "top_k": 15\n` +
+    `  }'`;
   const whUrl = $("webhookUrl").value;
   const hasWebhook = whUrl && !whUrl.startsWith("Enable");
   const cmdWebhook = hasWebhook
-    ? `curl -X POST "${origin}${whUrl}" \\
-  -H "Content-Type: application/json" \\
-  -d '{"message": "${q}"}'`
+    ? FEATURES +
+      `# Same features as the API version — no API key, the URL carries the token\n` +
+      `curl -X POST "${origin}${whUrl}" \\\n` +
+      `  -H "Content-Type: application/json" \\\n` +
+      `  -d '{\n` +
+      `    "message": "${q}",\n` +
+      `    "session_id": "web-visitor-123",\n` +
+      `    "history_pairs": 10,\n` +
+      `    "use_cache": false,\n` +
+      `    "store_cache": false,\n` +
+      `    "top_k": 15\n` +
+      `  }'`
     : null;
   $("curlBody").innerHTML = `
     <div class="cmd-wrap">
-      <div class="cmd-label">Query this app (with its API key)</div>
+      <div class="cmd-label">Query API — all features (requires API key)</div>
       <div class="cmd"><pre>${esc(cmdQuery)}</pre><button class="btn sm cmd-copy" data-copy="${esc(cmdQuery)}">Copy</button></div>
     </div>
     ${hasWebhook ? `
     <div class="cmd-wrap">
-      <div class="cmd-label">Webhook (no API key — the URL carries the token)</div>
+      <div class="cmd-label">Webhook — all features (no API key, token in URL)</div>
       <div class="cmd"><pre>${esc(cmdWebhook)}</pre><button class="btn sm cmd-copy" data-copy="${esc(cmdWebhook)}">Copy</button></div>
     </div>` : `<div class="hint">Enable the webhook for this app to get its curl command too.</div>`}
-    <div class="hint">Answers come back as JSON: <span style="font-family:ui-monospace,monospace">{"answer": "…", "sources": […], "usage": {…}}</span>. If the answering LLM fails, the response is an HTTP error with an explanatory <span style="font-family:ui-monospace,monospace">detail</span> — never a fake answer.</div>`;
+    <div class="hint">Answers come back as JSON: <span style="font-family:ui-monospace,monospace">{"answer": "…", "sources": […], "usage": {…}}</span>. Change <span style="font-family:ui-monospace,monospace">session_id</span> per visitor to keep every user's memory isolated. If the answering LLM fails, the response is an HTTP error with an explanatory <span style="font-family:ui-monospace,monospace">detail</span> — never a fake answer.</div>`;
   $("curlBody").querySelectorAll(".cmd-copy").forEach(b => {
     b.onclick = () => copyText(b.dataset.copy).then(() => toast("Command copied", "ok")).catch(() => toast("Copy failed"));
   });

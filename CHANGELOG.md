@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.5.5 — Full-featured curl examples + webhook feature flags (2026-08-20)
+
+### Added
+- The "curl examples" modal now shows two complete commands (Query API and
+  Webhook) covering every feature: `session_id`, `history_pairs` (memory depth),
+  `use_cache`, `store_cache`, `top_k`, and (webhook) `mode`. Each block starts
+  with a comment explaining what every field does.
+
+### Changed
+- Webhooks now honor `use_cache`, `store_cache`, `top_k`, and `mode` from the
+  payload (in addition to `session_id` and `history_pairs`). Only correct types
+  are accepted; absent/invalid values are ignored, so a bare
+  `{"message": "..."}` keeps working exactly as before.
+
 ## v1.5.4 — Configurable memory depth (2026-08-20)
 
 ### Added
