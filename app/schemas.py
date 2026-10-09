@@ -12,6 +12,47 @@ class RegexBoostPattern(BaseModel):
     boost: float = Field(default=1.5, description="Boost multiplier for exact/regex match")
 
 
+# User (SaaS account) Schemas
+class UserCreate(BaseModel):
+    username: str = Field(
+        ..., min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._@-]*$",
+        description="Login name. Letters/digits plus . _ @ -"
+    )
+    password: str = Field(..., min_length=6, max_length=128)
+    role: str = Field(default="user", pattern="^(admin|user)$")
+    token_limit_total: Optional[int] = Field(
+        None, ge=0,
+        description="LIFETIME cap on tokens_in+tokens_out across all of this user's apps. NULL/omitted = unlimited."
+    )
+    rate_limit_per_min: Optional[int] = Field(
+        None, ge=1, le=10000,
+        description="Requests/minute cap across this user's apps on /query + webhooks. NULL/omitted = server default."
+    )
+
+
+class UserUpdate(BaseModel):
+    password: Optional[str] = Field(None, min_length=6, max_length=128, description="Set to reset the password")
+    role: Optional[str] = Field(None, pattern="^(admin|user)$")
+    token_limit_total: Optional[int] = Field(None, ge=0, description="New lifetime token cap; 0..N sets a limit")
+    rate_limit_per_min: Optional[int] = Field(None, ge=1, le=10000)
+    enabled: Optional[bool] = Field(None, description="False disables the account: no console login and all owned apps stop answering")
+
+
+class UserResponse(BaseModel):
+    id: UUID
+    username: str
+    role: str
+    enabled: bool
+    token_limit_total: Optional[int] = None
+    rate_limit_per_min: Optional[int] = None
+    created_at: datetime
+    apps_count: int = 0
+    tokens_used: int = 0
+
+    class Config:
+        from_attributes = True
+
+
 # App Schemas
 class AppCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
@@ -33,6 +74,7 @@ class AppCreate(BaseModel):
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Per-app LLM API key override")
     llm_model: Optional[str] = Field(None, max_length=200, description="Per-app LLM model name override")
     llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' = API key on the default provider; 'local' = self-hosted base URL. Mutually exclusive.")
+    llm_preset_id: Optional[UUID] = Field(None, description="Saved LLM API preset driving this app (wins over the per-app llm_* fields). Null = no preset.")
     enabled: bool = Field(default=True, description="When off, the app answers no queries/webhooks (fast 403)")
 
 
@@ -56,6 +98,7 @@ class AppUpdate(BaseModel):
     llm_api_key: Optional[str] = Field(None, max_length=255, description="Per-app LLM API key override; empty string clears the override")
     llm_model: Optional[str] = Field(None, max_length=200, description="Per-app LLM model override; empty string clears the override")
     llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' or 'local' connection mode")
+    llm_preset_id: Optional[UUID] = Field(None, description="Assign a saved preset (clears the per-app llm_* fields); null unassigns")
     enabled: Optional[bool] = Field(None, description="Set False to disable the app (no answers), True to re-enable")
 
 
@@ -80,8 +123,10 @@ class AppResponse(BaseModel):
     llm_api_key: Optional[str] = None
     llm_model: Optional[str] = None
     llm_connection: Optional[str] = None
+    llm_preset_id: Optional[UUID] = None
     enabled: bool = True
     api_key: str
+    owner_id: Optional[UUID] = None
     created_at: datetime
     updated_at: datetime
 
@@ -91,6 +136,43 @@ class AppResponse(BaseModel):
 
 class AppCreateResponse(AppResponse):
     """App response that also (re)displays the API key."""
+
+
+# Saved LLM API presets ("ecom", ...) assignable to many apps at once
+class LlmPresetCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    llm_connection: str = Field(..., pattern="^(cloud|local)$")
+    llm_base_url: Optional[str] = Field(None, max_length=500)
+    llm_api_key: Optional[str] = Field(None, max_length=255)
+    llm_model: Optional[str] = Field(None, max_length=200)
+
+
+class LlmPresetUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$")
+    llm_base_url: Optional[str] = Field(None, max_length=500)
+    llm_api_key: Optional[str] = Field(None, max_length=255)
+    llm_model: Optional[str] = Field(None, max_length=200)
+
+
+class LlmPresetResponse(BaseModel):
+    id: UUID
+    name: str
+    llm_connection: str
+    llm_base_url: Optional[str] = None
+    llm_model: Optional[str] = None
+    has_api_key: bool = False
+    owner_id: Optional[UUID] = None
+    app_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class LlmPresetAssign(BaseModel):
+    app_ids: List[UUID] = Field(..., min_length=1, max_length=100, description="Apps to drive with this preset (replaces their current preset/custom LLM config)")
 
 
 # Global LLM settings ("same API for all apps")
@@ -324,6 +406,42 @@ class UploadJob(BaseModel):
 
 class UploadJobsResponse(BaseModel):
     jobs: List[UploadJob]
+
+
+# Resumable chunked upload sessions (pause/resume across refresh + net loss).
+# The client slices the file (default 2 MiB chunks), PUTs each chunk, then
+# POSTs complete. Sessions live on server disk so they survive restarts; the
+# client finds its session again by re-selecting the same file
+# (filename + size + mtime match) or via the stored upload_id.
+class ResumableInitRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=512)
+    size_bytes: int = Field(..., ge=1, description="Total file size in bytes")
+    last_modified: Optional[int] = Field(None, description="JS File.lastModified (ms) — part of the resume identity")
+    chunk_size: Optional[int] = Field(None, ge=256 * 1024, le=8 * 1024 * 1024, description="Desired chunk size; server clamps to 2 MiB when omitted")
+
+
+class ResumableInitResponse(BaseModel):
+    upload_id: UUID
+    filename: str
+    size_bytes: int
+    chunk_size: int
+    total_chunks: int
+    received_chunks: List[int] = Field(default_factory=list)
+
+
+class ResumableStatusResponse(BaseModel):
+    upload_id: UUID
+    filename: str
+    size_bytes: int
+    chunk_size: int
+    total_chunks: int
+    received_chunks: List[int] = Field(default_factory=list)
+    done: bool = False
+
+
+class ResumableCompleteResponse(BaseModel):
+    job_id: UUID
+    filename: str
 
 
 # File content viewer (reassembled from this app's chunks, in order)

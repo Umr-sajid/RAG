@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>RAG Console</title>
 <style>
   /* ---------- minimal monochrome theme ---------- */
@@ -45,6 +45,7 @@
     height: 52px; padding: 0 14px;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
+    position: relative;
   }
   .icon-btn {
     display: inline-flex; align-items: center; justify-content: center;
@@ -56,6 +57,10 @@
   .brand { font-size: 15px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
   .brand .slash { color: var(--muted); font-weight: 400; }
   .spacer { flex: 1; }
+  /* header actions: pass-through on desktop (children lay out in header flex
+     exactly as before); becomes a dropdown panel on small screens. */
+  .hacts { display: contents; }
+  #btnMore { display: none; }
   /* header "Usage" call-to-action */
   .hcta {
     display: inline-flex; align-items: center; gap: 7px;
@@ -72,7 +77,7 @@
   .dot.off { background: var(--err); }
 
   /* ---------- layout ---------- */
-  main { display: flex; height: calc(100vh - 52px); height: calc(100dvh - 52px); position: relative; }
+  main { display: flex; height: calc(100vh - 52px); height: calc(100dvh - 52px); position: relative; overflow: hidden; min-height: 0; }
 
   .sidebar {
     width: 300px; flex: none;
@@ -86,9 +91,10 @@
   main.sidebar-collapsed .sidebar { width: 0; padding: 0; border-right: none; overflow: hidden; }
 
   .chat {
-    flex: 1; min-width: 0;
+    flex: 1; min-width: 0; min-height: 0;
     display: flex; flex-direction: column;
     background: var(--bg);
+    overflow: hidden;
   }
 
 /* ---------- sidebar ---------- */
@@ -152,7 +158,7 @@
 
   label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; }
   label:first-child { margin-top: 0; }
-  input[type="text"], input[type="search"], textarea, select {
+  input[type="text"], input[type="search"], input[type="password"], input[type="number"], input[type="email"], textarea, select {
     width: 100%; background: var(--surface2); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px;
     padding: 8px 10px; font-size: 13px; outline: none;
@@ -192,6 +198,14 @@
   .app-item .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .app-item .meta { font-size: 10px; color: var(--muted); margin-top: 2px; word-break: break-all; }
   .app-item .badge { display: inline-block; font-size: 9px; padding: 1px 6px; border-radius: 99px; background: var(--border); color: var(--muted); margin-left: 6px; vertical-align: middle; text-transform: uppercase; }
+  .app-item .badge.admin { background: var(--accent); color: var(--accent-text); }
+  .app-item .badge.off { border: 1px solid var(--err); color: var(--err); background: transparent; }
+  /* user account cards (admin Users panel) */
+  .user-item .qbar { height: 5px; border-radius: 99px; background: var(--border); margin-top: 8px; overflow: hidden; }
+  .user-item .qbar > i { display: block; height: 100%; background: var(--text); border-radius: 99px; transition: width .3s ease; }
+  .user-item .qbar > i.hot { background: var(--err); }
+  .user-item.uedit-open { border-color: var(--muted); }
+  .user-item form.uedit { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 4px; }
 
   /* ---------- upload progress ---------- */
   .up-card { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; background: var(--surface2); }
@@ -234,6 +248,16 @@
   .tag.cache { border-color: #2e7d32; color: #2e7d32; }
   @media (prefers-color-scheme: dark) { .tag.cache { border-color: #81c784; color: #81c784; } }
   .dash-bar:hover::after, .dash-bar:hover::before { pointer-events: none; }
+  /* ---------- usage modal (same dashboard, no page load) ---------- */
+  #usageScrim .dash-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  #usageScrim .dash-series { display: block; height: 152px; padding: 12px 10px 4px; }
+  #usageScrim .dash-track { display: flex; align-items: flex-end; gap: 3px; height: 100%; min-width: 100%; width: max-content; }
+  #usageScrim .dash-bar { flex: 1 0 18px; }
+  #usageScrim .dash-bar:hover::after { white-space: pre-line; text-align: center; }
+  #usageScrim .urow { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  #usageScrim .urow field { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+  #usageScrim .m-body .page-title { margin-top: 18px; }
+  #usageScrim .m-body .page-title:first-child { margin-top: 0; }
   .file-item .meta { font-size: 10px; color: var(--muted); margin-top: 2px; }
   .file-ico { width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--border); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; letter-spacing: .5px; color: var(--text); }
 
@@ -241,10 +265,16 @@
   .chat-head {
     display: flex; align-items: center; gap: 8px;
     padding: 10px 16px; border-bottom: 1px solid var(--border);
+    flex: none;
   }
   .chat-head .title { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chat-head .title .muted { color: var(--muted); font-weight: 400; }
-  #messages { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  /* chat settings: pass-through on desktop so title + 3 controls + Clear lay out
+     exactly as before; becomes a dropdown panel on mobile only. */
+  .chat-settings { display: contents; }
+  #btnChatSettings { display: none; }
+  .chat-settings-hint { display: none; }
+  #messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
   .msg { max-width: 76%; padding: 11px 14px; border-radius: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; font-size: 13.5px; }
   .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 4px; }
   .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
@@ -263,6 +293,8 @@
   #composer {
     display: flex; gap: 10px; align-items: flex-end;
     padding: 12px 16px; border-top: 1px solid var(--border);
+    flex: none; position: sticky; bottom: 0; z-index: 5;
+    background: var(--bg);
   }
   #composer textarea {
     flex: 1; min-height: 44px; max-height: 150px; resize: none; line-height: 1.4;
@@ -278,6 +310,10 @@
     display: none; align-items: center; justify-content: center; z-index: 50; padding: 18px;
   }
   .scrim.open { display: flex; }
+  /* Confirmations (delete/disable prompts) must always stack ABOVE whatever
+     modal opened them — same z-index + earlier DOM put them behind e.g. the
+     Users panel. */
+  #cfScrim { z-index: 80; }
   .modal {
     background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
     width: 100%; max-width: 760px; max-height: 86vh;
@@ -375,37 +411,155 @@
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
   ::-webkit-scrollbar-track { background: transparent; }
 
-  /* ---------- responsive 300px - 640px ---------- */
-  @media (max-width: 640px) {
-    header { padding: 0 10px; }
-    .brand { font-size: 14px; }
-    .hstatus { display: none; }
-    .hcta { padding: 0 9px; }
-    .hcta .hcta-lbl { display: none; }
+  /* ---------- responsive 320px - 660px ---------- */
+  @media (max-width: 660px) {
+    html, body { overflow-x: hidden; }
+    * { -webkit-tap-highlight-color: transparent; }
+    button, a, select, input[type="checkbox"], input[type="radio"] { touch-action: manipulation; }
 
+    /* header: brand + hamburger + single ⋯ menu + theme — no horizontal slide */
+    header {
+      padding: 0 8px 0 10px; gap: 8px; height: 54px;
+      padding-top: env(safe-area-inset-top); height: calc(54px + env(safe-area-inset-top));
+    }
+    main { height: calc(100dvh - 54px - env(safe-area-inset-top)); }
+    .brand { font-size: 14px; flex: none; }
+    .spacer { flex: 1; }
+    .hstatus { display: none; }
+    #btnMore { display: inline-flex; }
+    .hacts {
+      display: none;
+      position: absolute; top: calc(100% + 6px); right: 8px; z-index: 60;
+      flex-direction: column; align-items: stretch; gap: 2px;
+      min-width: 200px; max-width: 72vw;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+    }
+    .hacts.open { display: flex; }
+    .hcta { height: 44px; padding: 0 12px; width: 100%; justify-content: flex-start; background: transparent; border-color: transparent; font-size: 14px; }
+    .hcta:hover { background: var(--surface2); border-color: var(--border); }
+    .hcta .hcta-lbl { display: inline; }
+    .icon-btn { width: 40px; height: 40px; flex: none; }
+
+    /* touch targets + no iOS focus zoom */
+    .btn { min-height: 42px; padding: 10px 14px; font-size: 14px; }
+    .btn.sm { min-height: 38px; padding: 8px 11px; font-size: 12px; }
+    .sbtabs .tab { min-height: 42px; font-size: 13px; }
+    input[type="text"], input[type="search"], input[type="password"],
+    input[type="number"], input[type="email"], textarea, select {
+      font-size: 16px; min-height: 44px; padding: 10px 12px;
+    }
+    .combo .combo-input, .combo .combo-search { font-size: 14px; min-height: 42px; }
+    .combo .combo-item { padding: 11px 10px; font-size: 13px; }
+
+    /* sidebar drawer */
     .sidebar {
-      position: fixed; top: 52px; left: 0; bottom: 0; z-index: 40;
-      width: min(300px, 84vw) !important;
+      position: fixed; top: calc(54px + env(safe-area-inset-top)); left: 0; bottom: 0; z-index: 40;
+      width: min(320px, 88vw) !important;
       transform: translateX(-105%);
       transition: transform .18s ease;
       border-right: 1px solid var(--border);
       box-shadow: 8px 0 30px rgba(0,0,0,.35);
     }
     main.sidebar-collapsed .sidebar,
-    main:not(.sidebar-collapsed) .sidebar { width: min(300px, 84vw) !important; padding: 12px; border-right: 1px solid var(--border); }
+    main:not(.sidebar-collapsed) .sidebar { width: min(320px, 88vw) !important; padding: 12px; border-right: 1px solid var(--border); }
     main.mobile-open .sidebar { transform: translateX(0); }
     .sb-resizer { display: none; }
     .scrim-mobile {
-      position: fixed; inset: 52px 0 0 0; background: rgba(0,0,0,.5);
+      position: fixed; inset: calc(54px + env(safe-area-inset-top)) 0 0 0; background: rgba(0,0,0,.5);
       z-index: 39; display: none;
     }
     .scrim-mobile.show { display: block; }
 
-    .msg { max-width: 92%; }
-    #messages { padding: 12px; }
-    #composer { padding: 10px; gap: 8px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-    #composer .btn { padding: 0 14px; }
+    /* chat-head (mobile only): app name + ⚙ settings + Clear in one row.
+       Toggles live inside the ⚙ dropdown — no slide, no 2nd row. */
+    .chat-head { flex-wrap: nowrap; padding: 8px 10px; gap: 6px; overflow: visible; position: relative; align-items: center; }
+    .chat-head .title { flex: 1 1 auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; }
+    .chat-head #btnChatSettings { display: inline-flex; width: 36px; height: 36px; flex: none; font-size: 16px; }
+    .chat-head #btnClearChat { flex: none; min-height: 36px; padding: 6px 10px; font-size: 12px; }
+    .chat-head .chat-settings {
+      display: none;
+      position: absolute; top: calc(100% + 6px); right: 8px; z-index: 60;
+      flex-direction: column; align-items: stretch; gap: 2px;
+      min-width: 210px; max-width: 72vw;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+    }
+    .chat-head .chat-settings.open { display: flex; }
+    .chat-head .chat-settings #btnCacheStore,
+    .chat-head .chat-settings #btnCacheUse {
+      width: 100%; min-height: 44px; justify-content: flex-start; font-size: 13px;
+    }
+    .chat-head .chat-settings #selMemory { width: 100% !important; min-height: 44px; font-size: 13px; }
+    .chat-head .chat-settings .chat-settings-hint { display: none; margin: 2px 4px; }
+    .chat-head .chat-settings .chat-settings-hint.show { display: block; }
+    .msg { max-width: 94%; font-size: 14px; }
+    #messages { padding: 12px 10px; padding-bottom: 10px; }
+    #composer { padding: 8px 10px; gap: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); align-items: flex-end; background: var(--bg); }
+    #composer textarea { font-size: 16px; min-height: 44px; max-height: 120px; padding: 10px 12px; }
+    #composer .btn { padding: 0 16px; height: 44px; min-height: 44px; flex: none; }
     .empty { padding: 30px 14px; }
+
+    /* modals become bottom sheets */
+    .scrim { padding: 0; align-items: flex-end; }
+    .modal {
+      width: 100%; max-width: 100%; max-height: 92dvh;
+      border-radius: 16px 16px 0 0; border-bottom: none;
+      animation: sheetup .2s ease;
+    }
+    @keyframes sheetup { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+    .modal .m-head { padding: 12px; }
+    .modal .m-body { padding: 14px 12px; overflow-x: auto; }
+    .modal .m-foot { flex-wrap: wrap; padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .modal .m-foot .btn { flex: 1 1 40%; min-height: 44px; }
+
+    /* tables scroll inside the sheet instead of breaking it */
+    .dash-table { min-width: 540px; }
+    pre, .cmd pre, .src-text { max-width: 100%; overflow-x: auto; }
+
+    /* dashboard + forms stack */
+    #usageScrim .dash-cards { grid-template-columns: repeat(2, 1fr); }
+    #usageScrim .dash-card { min-width: 0; overflow: hidden; }
+    #usageScrim .dash-card .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #usageScrim .urow { flex-direction: column; align-items: stretch; }
+    #usageScrim .urow .btn { width: 100%; }
+    /* usage sheet (mobile only): the sheet itself never slides sideways —
+       chart + tables each scroll inside their own contained box. */
+    #usageScrim .m-body { overflow-x: hidden; overflow-y: auto; max-width: 100%; }
+    #usageScrim .dash-series { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+    #usageScrim .dash-track { width: max-content; min-width: 100%; }
+    #usageScrim #dashApps, #usageScrim #dashMsgs {
+      max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border); border-radius: 10px; margin-top: 10px;
+    }
+    #usageScrim #dashApps .dash-table, #usageScrim #dashMsgs .dash-table { margin-top: 0; min-width: 520px; border: none; }
+    #usageScrim #dashMsgs .dash-table td:nth-child(3) { min-width: 140px; max-width: 200px; word-break: break-word; }
+    #apiPresetRow { flex-direction: column; align-items: stretch !important; }
+    #apiPresetRow > div { min-width: 0; }
+    #apiPresetDelete { align-self: flex-end; }
+    .cache-summary { font-size: 12px; }
+
+    /* upload cards: controls wrap under the filename, never squeeze */
+    .up-card .up-top { flex-wrap: wrap; row-gap: 6px; }
+    .up-card .fstatus { margin-left: auto; }
+
+    /* generic rows wrap instead of squeezing inputs off-screen */
+    .row { flex-wrap: wrap; }
+    .row > input[type="text"], .row > input[type="password"],
+    .row > input[type="email"], .row > select { flex: 1 1 140px; min-width: 0; }
+  }
+
+  /* ---------- extra-tight: 320px - 380px ---------- */
+  @media (max-width: 380px) {
+    .brand { font-size: 13px; }
+    .brand .slash { display: none; }
+    .hcta { height: 38px; padding: 0 9px; }
+    .msg { max-width: 96%; }
+    .chat-head .title { font-size: 12px; }
+    #usageScrim .dash-cards { grid-template-columns: 1fr 1fr; }
+    .dash-card .v { font-size: 15px; }
+    .modal .m-body { padding: 12px 10px; }
   }
 </style>
 </head>
@@ -415,6 +569,7 @@
   <div class="brand">RAG<span class="slash">/console</span></div>
   <div class="spacer"></div>
   <div class="hstatus"><span class="dot" id="healthDot"></span><span id="healthText">checking…</span></div>
+  <div class="hacts" id="hacts">
   <button class="hcta" id="btnUsage" title="View usage across apps" aria-label="View usage">
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="3" height="5" rx="0.5"/><rect x="6.5" y="5" width="3" height="9" rx="0.5"/><rect x="11" y="2" width="3" height="12" rx="0.5"/></svg>
     <span class="hcta-lbl">Usage</span>
@@ -435,6 +590,12 @@
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v1A1.5 1.5 0 0 1 12.5 6h-9A1.5 1.5 0 0 1 2 4.5v-1Zm0 5A1.5 1.5 0 0 1 3.5 7h9A1.5 1.5 0 0 1 14 8.5v1a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 9.5v-1Zm0 5A1.5 1.5 0 0 1 3.5 12h9a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 14.5v-1Z"/></svg>
     <span class="hcta-lbl">Cache</span>
   </button>
+  <button class="hcta" id="btnUsers" title="Manage user accounts (SaaS)" style="display:none" aria-label="Users">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5.7 5.4C2.8 11 5.2 9.5 8 9.5s5.2 1.5 5.7 3.9c.1.5-.3 1-.8 1H3.1c-.5 0-.9-.5-.8-1Z"/></svg>
+    <span class="hcta-lbl">Users</span>
+  </button>
+  </div>
+  <button class="icon-btn" id="btnMore" title="More actions" aria-label="More actions" aria-haspopup="true" aria-expanded="false">⋯</button>
   <button class="icon-btn" id="btnTheme" title="Toggle theme">◐</button>
 </header>
 
@@ -464,6 +625,8 @@
       <div class="page-title">Apps</div>
       <input type="text" id="appName" placeholder="New app name, e.g. gym" list="appList">
       <datalist id="appList"></datalist>
+      <label style="margin-top:8px">AI for the new app</label>
+      <select id="appPreset" style="width:100%"><option value="">Default (global AI)</option></select>
       <div style="margin-top:10px" class="row">
         <button class="btn primary grow" id="btnCreateApp">Create App</button>
         <button class="btn sm" id="btnRenameApp" style="display:none" title="Rename selected app">Rename</button>
@@ -515,6 +678,7 @@
       <input type="file" id="fileInput" multiple accept=".pdf,.docx,.txt" style="display:none">
       <label>PDF · DOCX · TXT (multi-file · OCR for scans)</label>
       <button class="btn block" id="btnUpload">＋ Choose files to upload</button>
+      <div class="hint" style="margin-top:8px">⏳ Large documents take time to chunk — don't refresh or close this tab. You can Pause anytime and resume by re-selecting the same file.</div>
       <div id="uploadProgress" style="margin-top:12px"></div>
       <div class="page-title" style="margin-top:18px">Files in this app</div>
       <div id="filesList"></div>
@@ -525,16 +689,20 @@
   <section class="chat">
     <div class="chat-head">
       <span class="title" id="chatTitle">Ask your data</span>
-      <button class="btn sm" id="btnCacheStore" title="Cache questions: on = save this question+answer to the cache, off = never cache (default)" style="display:none">Cache Qs: off</button>
-      <button class="btn sm" id="btnCacheUse" title="Use cached answers: on = reuse cached answers when available, off = always a fresh answer (default)" style="display:none">Use cache: off</button>
-      <select id="selMemory" class="btn sm" title="How many previous question+answer exchanges the AI remembers per chat (memory depth). Custom lets you set any number up to 1000." style="display:none;width:auto;padding:4px 8px;appearance:auto"></select>
+      <button class="icon-btn" id="btnChatSettings" title="Chat settings" aria-label="Chat settings" aria-haspopup="true" aria-expanded="false" style="flex:none">⚙</button>
+      <div class="chat-settings" id="chatSettingsMenu">
+        <button class="btn sm" id="btnCacheStore" title="Cache questions: on = save this question+answer to the cache, off = never cache (default)" style="display:none">Cache Qs: off</button>
+        <button class="btn sm" id="btnCacheUse" title="Use cached answers: on = reuse cached answers when available, off = always a fresh answer (default)" style="display:none">Use cache: off</button>
+        <select id="selMemory" class="btn sm" title="How many previous question+answer exchanges the AI remembers per chat (memory depth). Custom lets you set any number up to 1000." style="display:none;width:auto;padding:4px 8px;appearance:auto"></select>
+        <div class="hint chat-settings-hint" id="chatSettingsHint" style="display:none">Select an app first to use cache &amp; memory settings.</div>
+      </div>
       <button class="btn sm" id="btnClearChat">Clear chat</button>
     </div>
     <div id="messages">
       <div class="empty"><div class="big">🕮</div>Create or select an app, add files or paste text,<br>then ask questions. Answers come from your own data.</div>
     </div>
     <div id="composer">
-      <textarea id="queryInput" placeholder="Ask a question about your documents…  (Enter to send, Shift+Enter for newline)"></textarea>
+      <textarea id="queryInput" rows="1" placeholder="Ask a question"></textarea>
       <button class="btn primary" id="btnSend">Send</button>
     </div>
   </section>
@@ -607,20 +775,21 @@
 
 <!-- AI / LLM API modal -->
 <div class="scrim" id="apiScrim">
-  <div class="modal" style="max-width:600px">
+  <div class="modal" style="max-width:760px">
     <div class="m-head">
       <span class="m-title" id="apiTitle">AI (LLM) API</span>
       <button class="btn sm" id="apiClose">Close</button>
     </div>
     <div class="m-body" id="apiBody" style="display:flex;flex-direction:column;gap:12px;padding:14px 16px;white-space:normal;overflow-y:auto">
-      <div class="hint" id="apiScopeHint" style="margin:0">Choose who this AI connection applies to.</div>
+      <div class="hint" id="apiScopeHint" style="margin:0">Save a named API once (e.g. “ecom”), then use it for one or many apps — or set a custom connection per app / globally.</div>
 
-      <div style="display:flex;gap:10px;align-items:flex-end">
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div style="flex:1;min-width:0">
-          <label for="apiScope" style="display:block;margin-bottom:3px">Apply to</label>
+          <label for="apiScope" style="display:block;margin-bottom:3px">Configure</label>
           <select id="apiScope" style="width:100%">
+            <option value="preset">Saved API</option>
             <option value="global">Same AI for ALL apps (global default)</option>
-            <option value="app">Specific app</option>
+            <option value="app">Specific app (custom)</option>
           </select>
         </div>
         <div id="apiAppRow" style="flex:1.2;min-width:0;display:none">
@@ -629,26 +798,57 @@
         </div>
       </div>
 
-      <div style="display:flex;gap:6px;align-items:center">
+      <div id="apiPresetRow" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div style="flex:1.4;min-width:0">
+          <label for="apiPresetSel" style="display:block;margin-bottom:3px">Saved API</label>
+          <select id="apiPresetSel" style="width:100%"></select>
+        </div>
+        <div style="flex:1;min-width:0" id="apiPresetNameWrap">
+          <label for="apiPresetName" style="display:block;margin-bottom:3px">Preset name</label>
+          <input type="text" id="apiPresetName" spellcheck="false" autocomplete="off" placeholder="e.g. ecom" maxlength="100"
+            style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+        </div>
+        <button class="btn sm danger" id="apiPresetDelete" title="Delete this saved API (apps fall back to global)">Delete</button>
+      </div>
+
+      <div id="apiAppPresetRow" style="display:none">
+        <label for="apiAppPresetSel" style="display:block;margin-bottom:3px">Saved API for this app</label>
+        <select id="apiAppPresetSel" style="width:100%"></select>
+        <div class="hint" style="margin:3px 0 0">Pick a saved API (tweak the model below if you like), then hit USE THIS.</div>
+      </div>
+
+      <div id="apiModeRow" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span style="font-size:12px;color:var(--muted);font-weight:700">Connection:</span>
-        <button class="btn sm" id="apiModeCloud" style="font-weight:700" title="A hosted provider: OpenAI, Google Gemini, OpenRouter, etc.">☁ Cloud API key</button>
-        <button class="btn sm" id="apiModeLocal" title="A local LLaMA/Ollama server running on your own machine">🖥 Local model (LLaMA)</button>
+        <button class="btn sm" id="apiModeCloud" style="font-weight:700" title="A hosted provider: OpenAI, Google Gemini, OpenRouter, or any OpenAI-compatible API">☁ Cloud API</button>
+        <button class="btn sm" id="apiModeLocal" title="A local LLaMA/Ollama server running on your own machine">🖥 Local LLM</button>
       </div>
 
-      <div id="apiKeyRow" style="display:block">
-        <label for="apiLlmKey" style="display:block;margin-bottom:3px">API Key</label>
-        <input type="password" id="apiLlmKey" spellcheck="false" autocomplete="off" placeholder="sk-…"
-          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+      <div id="apiCloudPanel" style="display:flex;flex-direction:column;gap:12px">
+        <div id="apiKeyRow" style="display:block">
+          <label for="apiLlmKey" style="display:block;margin-bottom:3px">API Key</label>
+          <input type="password" id="apiLlmKey" spellcheck="false" autocomplete="off" placeholder="sk-…"
+            style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+          <div class="hint" style="margin:3px 0 0">Your key for OpenRouter, Gemini, OpenAI, or any OpenAI-compatible provider.</div>
+          <div class="hint" id="apiKeySavedHint" style="display:none;margin:3px 0 0;color:var(--ok);font-weight:700">✓ Key stored on server — leave blank to keep it.</div>
+        </div>
+        <div id="apiProviderRow" style="display:block">
+          <label for="apiProviderUrl" style="display:block;margin-bottom:3px">Provider URL (optional)</label>
+          <input type="text" id="apiProviderUrl" spellcheck="false" placeholder="default provider"
+            style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+          <div class="hint" style="margin:3px 0 0">Blank = default provider (Gemini). Set e.g. https://openrouter.ai/api/v1 for OpenRouter.</div>
+        </div>
       </div>
 
-      <div id="apiBaseRow" style="display:block">
-        <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Base URL</label>
-        <input type="text" id="apiBaseUrl" spellcheck="false" placeholder="http://localhost:11434/v1"
-          style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
-        <div class="hint" id="apiBaseHint" style="margin:3px 0 0">Your local LLaMA/Ollama server, OpenAI-compatible.</div>
+      <div id="apiLocalPanel" style="display:none;flex-direction:column;gap:12px">
+        <div id="apiBaseRow" style="display:block">
+          <label for="apiBaseUrl" style="display:block;margin-bottom:3px">Local server URL</label>
+          <input type="text" id="apiBaseUrl" spellcheck="false" placeholder="http://localhost:11434/v1"
+            style="width:100%;font-family:ui-monospace,monospace;font-size:12px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+          <div class="hint" id="apiBaseHint" style="margin:3px 0 0">Your local LLaMA/Ollama server, OpenAI-compatible. No API key needed.</div>
+        </div>
       </div>
 
-      <div>
+      <div id="apiModelBlock">
         <label for="apiModel" style="display:block;margin-bottom:3px">Model</label>
         <div class="combo" id="apiModelCombo">
           <input type="text" class="combo-input" id="apiModel" list="apiModelList" spellcheck="false" placeholder="Select or type a model…" autocomplete="off">
@@ -715,11 +915,90 @@
   </div>
 </div>
 
+<!-- users management modal (admin only) -->
+<div class="scrim" id="usersScrim">
+  <div class="modal" style="max-width:860px">
+    <div class="m-head">
+      <span class="m-title">User accounts</span>
+      <button class="btn sm" id="usersClose">Close</button>
+    </div>
+    <div class="m-body" id="usersBody" style="white-space:normal">
+      <div class="page-title" style="margin-top:0">Create account</div>
+      <div class="row">
+        <input type="text" id="nuUsername" class="grow" placeholder="username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64">
+        <input type="password" id="nuPassword" class="grow" placeholder="password (min 6 chars)" autocomplete="new-password">
+        <select id="nuRole" style="width:auto">
+          <option value="user">Customer</option>
+          <option value="admin">Admin</option>
+        </select>
+        <button class="btn primary" id="nuCreate" style="flex:none">Create account</button>
+      </div>
+      <div class="hint">Accounts are unlimited by default. Open <b>Edit</b> on any account below to set a lifetime token limit, a rate limit, reset its password, or disable it.</div>
+
+      <div class="divider"></div>
+      <div class="page-title">Accounts</div>
+      <div id="usersList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- usage dashboard modal (instant overlay, no page load) -->
+<div class="scrim" id="usageScrim">
+  <div class="modal" style="max-width:960px">
+    <div class="m-head">
+      <span class="m-title">Usage</span>
+      <button class="btn sm" id="usageClose">Close</button>
+    </div>
+    <div class="m-body" id="usageBody" style="white-space:normal">
+      <div class="page-title" style="margin-top:0">Token usage</div>
+      <div class="urow">
+        <field>
+          <label>App</label>
+          <select id="dApp"><option value="">All apps</option></select>
+        </field>
+        <field>
+          <label>Days</label>
+          <select id="dDays">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="365">Last 365 days</option>
+          </select>
+        </field>
+        <field>
+          <label>Granularity</label>
+          <select id="dGran">
+            <option value="hour">Hourly</option>
+            <option value="day" selected>Daily</option>
+            <option value="week">Weekly</option>
+            <option value="month">Monthly</option>
+            <option value="year">Yearly</option>
+          </select>
+        </field>
+        <button class="btn primary" id="btnDashReload">Refresh</button>
+      </div>
+
+      <div class="page-title">Overview</div>
+      <div id="dashOverview" class="dash-cards"></div>
+
+      <div class="page-title">Token usage over time</div>
+      <div id="dashSeries" class="dash-series"></div>
+
+      <div class="page-title">Spend per app</div>
+      <div id="dashApps"></div>
+
+      <div class="page-title">Per-message tokens</div>
+      <div id="dashMsgs"></div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let state = { appId: null, apiKey: null, appName: null };
+let state = { appId: null, apiKey: null, appName: null, role: null, username: null };
+const isAdmin = () => state.role === "admin";
 // Per-app cache toggles (write/read) persisted in localStorage so each app
 // keeps its OWN choice instead of one global flag shared across all apps.
 function cacheStoreKey(id) { return "rag_cache_store_" + id; }
@@ -842,7 +1121,7 @@ function initTheme() {
 $("btnTheme").onclick = () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 
 /* ---------------- sidebar ---------------- */
-function isMobile() { return window.innerWidth <= 640; }
+function isMobile() { return window.innerWidth <= 660; }
 function setSidebar(collapsed) {
   const main = $("main");
   if (isMobile()) {
@@ -864,8 +1143,64 @@ $("btnSidebar").onclick = () => {
   }
 };
 $("scrimMobile").onclick = () => setSidebar(true);
+/* Header ⋯ menu (mobile only): single dropdown for Usage/Prompt/API/curl/Cache/Users.
+   Desktop keeps the inline buttons untouched — this only toggles .open, which
+   the mobile CSS turns into a dropdown. No 2nd menu anywhere; chat-head stays
+   fully visible in 2 rows instead. */
+function closeMoreMenu() {
+  const h = $("hacts");
+  if (h) h.classList.remove("open");
+  const b = $("btnMore");
+  if (b) b.setAttribute("aria-expanded", "false");
+}
+if ($("btnMore")) {
+  $("btnMore").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const h = $("hacts");
+    const open = h.classList.toggle("open");
+    $("btnMore").setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  // Any action picked from the menu closes it (handlers still run).
+  $("hacts").querySelectorAll("button").forEach((b) =>
+    b.addEventListener("click", closeMoreMenu)
+  );
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#hacts") && !e.target.closest("#btnMore")) closeMoreMenu();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMoreMenu(); });
+}
+/* Chat-head ⚙ menu (mobile only, this bar only): Cache Qs / Use cache / Memory
+   live inside the gear dropdown. Desktop uses display:contents so the layout is
+   byte-identical. Menu stays open while toggling; closes on outside / Escape. */
+function closeChatSettings() {
+  const m = $("chatSettingsMenu");
+  if (m) m.classList.remove("open");
+  const b = $("btnChatSettings");
+  if (b) b.setAttribute("aria-expanded", "false");
+}
+if ($("btnChatSettings")) {
+  $("btnChatSettings").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeMoreMenu();
+    const m = $("chatSettingsMenu");
+    const open = m.classList.toggle("open");
+    $("btnChatSettings").setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      const anyVisible = ["btnCacheStore", "btnCacheUse", "selMemory"].some((id) => {
+        const el = $(id);
+        return el && el.style.display !== "none";
+      });
+      $("chatSettingsHint").classList.toggle("show", !anyVisible);
+    }
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#chatSettingsMenu") && !e.target.closest("#btnChatSettings")) closeChatSettings();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeChatSettings(); });
+  window.addEventListener("resize", () => { if (!isMobile()) closeChatSettings(); });
+}
 window.addEventListener("resize", () => {
-  if (!isMobile()) $("scrimMobile").classList.remove("show");
+  if (!isMobile()) { $("scrimMobile").classList.remove("show"); closeMoreMenu(); }
 });
 function initSidebar() {
   const saved = localStorage.getItem("rag_sidebar");
@@ -919,7 +1254,84 @@ function setSidebarTab(tab) {
 document.querySelectorAll(".sbtabs .tab").forEach(t => {
   t.addEventListener("click", () => setSidebarTab(t.dataset.tab));
 });
-$("btnUsage").onclick = () => { location.href = "/usage"; };
+/* ---------------- usage dashboard modal (no page load) ---------------- */
+function fmtNum(n) { return Number(n || 0).toLocaleString(); }
+function fmtUDate(iso) { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
+function fmtUShort(iso, g) {
+  const d = new Date(iso);
+  if (g === "hour") return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" });
+  if (g === "month") return d.toLocaleString(undefined, { month: "short", year: "2-digit" });
+  if (g === "week") return "wk " + d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+async function usageDashLoadApps() {
+  try {
+    const apps = await api("/apps");
+    const sel = $("dApp");
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">All apps</option>` + apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+    if (cur) sel.value = cur;
+  } catch {}
+}
+async function loadUsageDashboard() {
+  const days = $("dDays").value;
+  const gran = $("dGran").value;
+  const appId = $("dApp").value;
+  const q = { days };
+  if (appId) q.app_id = appId;
+  try {
+    const [ov, apps, series, msgs] = await Promise.all([
+      api("/dashboard/overview?" + new URLSearchParams(q)),
+      api("/dashboard/apps?days=" + days),
+      api("/dashboard/series?" + new URLSearchParams({ ...q, granularity: gran })),
+      api("/dashboard/messages?" + new URLSearchParams({ days, limit: 50 }) + (appId ? "&app_id=" + appId : "")),
+    ]);
+    const oc = [
+      ["Requests", fmtNum(ov.requests)],
+      ["Total tokens", fmtNum(ov.total_tokens)],
+      ["Input tokens", fmtNum(ov.tokens_in)],
+      ["Output tokens", fmtNum(ov.tokens_out)],
+      ["Cache rate", Math.round((ov.cache_hit_rate || 0) * 100) + "%"],
+      ["Avg latency", fmtNum(ov.avg_latency_ms) + " ms"],
+      ["Zero-token requests", fmtNum(ov.zero_token_requests)],
+      ["Avg input / req", fmtNum(ov.avg_input_tokens)],
+    ];
+    $("dashOverview").innerHTML = oc.map(([k, v]) => `<div class="dash-card"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("");
+    const box = $("dashSeries");
+    if (!series.length) {
+      box.innerHTML = `<div class="dash-hint">No usage in this range.</div>`;
+    } else {
+      const maxTok = Math.max(1, ...series.map(s => s.total_tokens));
+      box.innerHTML = `<div class="dash-track">` + series.map(s => {
+        const h = Math.max(2, Math.round((s.total_tokens / maxTok) * 100));
+        const label = fmtNum(s.total_tokens) + " tokens\n" + fmtUShort(s.bucket, gran) + "\n" + s.requests + " requests";
+        return `<div class="dash-bar" style="height:${h}%" data-label="${esc(label)}"></div>`;
+      }).join("") + `</div>`;
+    }
+    $("dashApps").innerHTML = apps.length
+      ? `<table class="dash-table"><thead><tr><th>App</th><th class="num">Req</th><th class="num">In</th><th class="num">Out</th><th class="num">Total</th><th class="num">Cache</th></tr></thead><tbody>` +
+        apps.map(a => `<tr><td>${esc(a.app_name)}</td><td class="num">${fmtNum(a.requests)}</td><td class="num">${fmtNum(a.tokens_in)}</td><td class="num">${fmtNum(a.tokens_out)}</td><td class="num">${fmtNum(a.total_tokens)}</td><td class="num">${Math.round((a.cache_hit_rate || 0) * 100)}%</td></tr>`).join("") +
+        `</tbody></table>`
+      : `<div class="dash-hint">No usage yet.</div>`;
+    $("dashMsgs").innerHTML = msgs.length
+      ? `<table class="dash-table"><thead><tr><th>Time</th><th>App</th><th>Question</th><th class="num">In</th><th class="num">Out</th><th class="num">Total</th><th class="num">ms</th></tr></thead><tbody>` +
+        msgs.map(m => `<tr><td>${fmtUDate(m.created_at)}</td><td>${esc(m.app_name)}</td><td>${esc(m.query)}${m.cache_hit ? '<br><span class="tag cache">cached</span>' : ""}</td><td class="num">${fmtNum(m.tokens_in)}</td><td class="num">${fmtNum(m.tokens_out)}</td><td class="num">${fmtNum(m.total_tokens)}</td><td class="num">${fmtNum(m.latency_ms)}</td></tr>`).join("") +
+        `</tbody></table>`
+      : `<div class="dash-hint">No messages in this range.</div>`;
+  } catch (e) { toast("Failed to load dashboard: " + e.message); }
+}
+async function openUsageModal() {
+  $("usageScrim").classList.add("open");
+  await usageDashLoadApps();
+  await loadUsageDashboard();
+}
+$("btnUsage").onclick = openUsageModal;
+$("usageClose").onclick = () => $("usageScrim").classList.remove("open");
+$("usageScrim").addEventListener("click", (e) => { if (e.target === $("usageScrim")) $("usageScrim").classList.remove("open"); });
+$("btnDashReload").onclick = loadUsageDashboard;
+$("dDays").onchange = loadUsageDashboard;
+$("dGran").onchange = loadUsageDashboard;
+$("dApp").onchange = loadUsageDashboard;
 
 /* ---------------- answer prompt (system prompt) ---------------- */
 const DEFAULT_SYSTEM_PROMPT = `You are a professional, friendly store associate helping a customer. Answer the user's query using ONLY the provided source context below. FORMATTING RULES: Plain conversational English. NO markdown, NO bullet lists, NO asterisks, NO bold, NO numbered lists, and NEVER include citation markers like [1], [2] or 'source' references in your reply. Write the way a human store associate would talk over the counter or on a live chat — concise, warm, and direct, in a few short sentences. STYLE: Open naturally with a short, relevant sentence. No template fillers such as "Hello! I'd be happy to help you with that.", "I can certainly help you...", "Let me know if you need anything else", or "based on the available data". Give the useful fact up front (the price, the status, the policy), then add only the detail that matters. CRITICAL ACCURACY RULES: (1) Never invent product names, prices, stock statuses, order statuses, or any fact. Use ONLY numbers and facts literally present in the context. (2) For a cheapest/budget/compare question, name the winning item with its price and availability in ONE or TWO sentences. Do not recite the entire comparison list — mention at most one alternative if it is genuinely useful. (3) If the item, its price, or a required value is NOT present in the context, say the answer cannot be determined from the available data instead of guessing. (4) NEVER claim that a product does not exist, is not sold, or is out of stock unless the context explicitly shows that record. Do not say 'we don't have' something the context shows or might reasonably contain. (5) If the context contains a policy statement that directly answers the question (e.g. a return window), give that as the answer. Acknowledge what the customer wants and answer it plainly.`;
@@ -1014,6 +1426,14 @@ async function loadApps() {
     const apps = await api("/apps");
     const dl = $("appList");
     dl.innerHTML = apps.map(a => `<option value="${esc(a.name)}">`).join("");
+    try {
+      const presets = await api("/api/llm-presets");
+      const sel = $("appPreset");
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">Default (global AI)</option>` +
+        presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.llm_connection === "local" ? "local" : "cloud"}</option>`).join("");
+      if (cur && (cur === "" || presets.some(p => p.id === cur))) sel.value = cur;
+    } catch {}
     box.innerHTML = "";
     if (!apps.length) { box.innerHTML = '<div class="hint" style="padding:6px">No apps yet — create one above.</div>'; return; }
     for (const a of apps) {
@@ -1102,10 +1522,13 @@ async function deleteApp(id, name) {
 $("btnCreateApp").onclick = async () => {
   const name = $("appName").value.trim();
   if (!name) return toast("Enter an app name");
+  const presetId = $("appPreset").value || null;
   const btn = $("btnCreateApp");
   btn.disabled = true; btn.textContent = "Creating…";
   try {
-    const a = await api("/apps", { method: "POST", body: JSON.stringify({ name }) });
+    const body = { name };
+    if (presetId) body.llm_preset_id = presetId;
+    const a = await api("/apps", { method: "POST", body: JSON.stringify(body) });
     state.appId = a.id; state.apiKey = a.api_key; state.appName = a.name;
     $("btnCacheStore").style.display = "";
     $("btnCacheUse").style.display = "";
@@ -1179,110 +1602,333 @@ $("btnIngest").onclick = async () => {
   btn.disabled = false; btn.textContent = "Embed & Index";
 };
 
-/* ---------------- files: upload with progress ---------------- */
+/* ---------------- files: resumable upload with pause/resume ----------------
+   Each file is sliced into ~2 MiB chunks and PUT one by one, then completed.
+   Chunks live on server disk, so Pause halts the byte phase and re-selecting
+   the SAME file later (same name+size+mtime) resumes from the last received
+   byte — across refreshes and dropped connections. Single unified % per card:
+   0-50% = bytes, 50-100% = server processing. No timers / countdowns. */
 $("btnUpload").onclick = () => $("fileInput").click();
 $("fileInput").onchange = (e) => uploadFiles(e.target.files);
 
-function uploadFiles(fileList) {
+function _resumeKey(appId, f) {
+  const s = appId + "|" + f.name + "|" + f.size + "|" + (f.lastModified || 0);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return "rag_up_" + (h >>> 0).toString(36);
+}
+
+async function uploadFiles(fileList) {
   const files = [...(fileList || [])];
   const inp = $("fileInput");
   inp.value = "";
   if (!state.appId) return toast("Create or select an app first");
   if (!files.length) return;
 
-  const fd = new FormData();
-  for (const f of files) fd.append("files", f, f.name);
-
   const btn = $("btnUpload");
   btn.disabled = true; btn.textContent = "Uploading…";
   const progressBox = $("uploadProgress");
+  // Fresh run: drop previous finished cards. Button is disabled during an
+  // active run so there is never an overlap with in-progress cards.
+  progressBox.innerHTML = "";
 
-  fetch("/apps/" + state.appId + "/files", { method: "POST", headers: { ...adminTokenHeader(), "X-API-Key": state.apiKey }, body: fd })
-    .then(async (res) => {
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.detail || res.statusText);
-      return d.jobs || [];
-    })
-    .then((jobs) => {
-      if (!jobs.length) { toast("No files uploaded"); return; }
-      const cards = [];
-      for (const j of jobs) {
-        const card = document.createElement("div");
-        card.className = "up-card";
-        card.dataset.job = j.job_id;
-        card.innerHTML = `
-          <div class="up-top">
-            <div class="grow">
-              <div class="fname">${esc(j.filename)}</div>
-              <div class="fmsg">Queued…</div>
-            </div>
-            <span class="fstatus queued">0%</span>
-          </div>
-          <div class="pbar"><i></i></div>
-          <div class="up-meta"><span class="up-elapsed">0s</span></div>`;
-        progressBox.prepend(card);
-        cards.push(card);
-      }
-      const active = cards.filter(c => c.dataset.job);
-      let remaining = active.length;
-      active.forEach(card => pollJob(card.dataset.job, card, () => {
-        remaining -= 1;
-        if (remaining <= 0) {
-          btn.disabled = false; btn.textContent = "＋ Choose files to upload";
-          renderFiles();
-          setTimeout(() => { active.forEach(c => c.remove()); }, 1200);
-        }
-      }));
-    })
-    .catch((e) => {
+  // Pre-validate against the server's limits: oversized selections fail
+  // INSTANTLY instead of after minutes of uploading.
+  let chunkSize = 2 * 1024 * 1024;
+  try {
+    if (!state.uploadLimits) state.uploadLimits = await api("/api/upload-limits").catch(() => null);
+    const lim = state.uploadLimits;
+    const maxBytes = lim ? lim.max_file_mb * 1024 * 1024 : Infinity;
+    const maxCount = (lim && lim.max_files_per_upload) || 20;
+    if (lim && lim.upload_chunk_bytes) chunkSize = lim.upload_chunk_bytes;
+    const tooBig = files.filter(f => f.size > maxBytes);
+    const ok = files.filter(f => f.size <= maxBytes).slice(0, maxCount);
+    if (tooBig.length)
+      toast(`Skipped ${tooBig.length} file(s) over the ${(maxBytes/1048576)|0} MB limit: ${tooBig.slice(0,3).map(f=>f.name).join(", ")}${tooBig.length>3?"…":""}`);
+    if (!ok.length) {
       btn.disabled = false; btn.textContent = "＋ Choose files to upload";
-      toast("Upload failed: " + e.message);
-    });
+      return;
+    }
+    files.splice(0, files.length, ...ok);
+  } catch {}
+
+  const cards = files.map((f) => {
+    const card = document.createElement("div");
+    card.className = "up-card";
+    card.innerHTML = `
+      <div class="up-top">
+        <div class="grow">
+          <div class="fname">${esc(f.name)}</div>
+          <div class="fmsg">Queued…</div>
+        </div>
+        <button class="btn sm up-pause" style="flex:none;display:none">Pause</button>
+        <button class="btn sm danger up-cancel" style="flex:none" title="Cancel this upload">✕</button>
+        <span class="fstatus">0%</span>
+      </div>
+      <div class="pbar"><i></i></div>`;
+    progressBox.prepend(card);
+    return {
+      el: card,
+      bar: card.querySelector(".pbar > i"),
+      msg: card.querySelector(".fmsg"),
+      pct: card.querySelector(".fstatus"),
+      pauseBtn: card.querySelector(".up-pause"),
+      cancelBtn: card.querySelector(".up-cancel"),
+      jobId: null,
+      uploadId: null,
+      finished: false,
+      paused: false,
+      cancelled: false,
+      aborter: null,
+      _resumeTick: null,
+    };
+  });
+  const setCard = (c, overall, message, cls) => {
+    const p = Math.max(0, Math.min(100, Math.round(overall)));
+    c.bar.style.width = p + "%";
+    c.pct.textContent = p + "%";
+    if (cls) c.pct.className = "fstatus " + cls;
+    if (message != null) c.msg.textContent = message;
+  };
+  cards.forEach((c) => setCard(c, 0, "Queued…"));
+
+  // Sequential files: kindest to the small server (ingest semaphore is 2).
+  _activeUploadCards = cards;
+  for (let i = 0; i < cards.length; i++) {
+    if (cards[i].finished) continue;
+    try {
+      await uploadOneFile(cards[i], files[i], setCard, chunkSize);
+    } catch (e) {
+      if (/__CANCELLED__/.test(e.message || "")) {
+        cards[i].finished = true;
+        cards[i].el.remove();
+        toast("Upload cancelled", "error", 1800);
+        continue;
+      }
+      cards[i].finished = true;
+      setCard(cards[i], 50, "Upload failed: " + (e.message || e), "error");
+      cards[i].pct.textContent = "failed";
+      cards[i].pauseBtn.style.display = "none";
+      cards[i].cancelBtn.style.display = "none";
+    }
+  }
+  _activeUploadCards = [];
+
+  btn.disabled = false; btn.textContent = "＋ Choose files to upload";
+  renderFiles();
+  // Finished 100% cards stay visible as proof; cleared on next upload.
 }
 
-async function pollJob(jobId, card, done) {
-  const msgEl = card.querySelector(".fmsg");
-  const statusEl = card.querySelector(".fstatus");
-  const bar = card.querySelector(".pbar > i");
-  const elapsedEl = card.querySelector(".up-elapsed");
-  const start = Date.now();
-  const fmtElapsed = () => {
-    const s = Math.floor((Date.now() - start) / 1000);
-    return (s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s");
+function setPauseUI(c, mode) {
+  // mode: "pause" | "resume" | "hide"
+  if (mode === "hide") { c.pauseBtn.style.display = "none"; return; }
+  c.pauseBtn.style.display = "";
+  c.pauseBtn.textContent = mode === "pause" ? "Pause" : "Resume";
+}
+
+async function uploadOneFile(c, file, setCard, chunkSize) {
+  const appId = state.appId;
+  const key = _resumeKey(appId, file);
+  c._rkey = key;
+  c.pauseBtn.onclick = () => {
+    if (c.finished || c.jobId || c.cancelled) return;
+    c.paused = !c.paused;
+    if (c.paused) {
+      setPauseUI(c, "resume");
+      setCard(c, c._lastPct || 0, "Paused — press Resume to continue");
+      if (c.aborter) { try { c.aborter.abort(); } catch {} }
+    } else {
+      setPauseUI(c, "pause");
+      if (c._resumeTick) { const r = c._resumeTick; c._resumeTick = null; r(); }
+    }
   };
-  const timer = setInterval(() => { elapsedEl.textContent = fmtElapsed(); }, 1000);
+  c.cancelBtn.onclick = async () => {
+    if (c.finished || c.cancelled) return;
+    if (!c.jobId) {
+      // Byte phase: stop the loop, drop the server session, forget resume state.
+      c.cancelled = true;
+      c.paused = false;
+      if (c.aborter) { try { c.aborter.abort(); } catch {} }
+      if (c._resumeTick) { const r = c._resumeTick; c._resumeTick = null; r(); }
+      if (c.uploadId) {
+        try { await api(`/apps/${appId}/files/uploads/${c.uploadId}`, { method: "DELETE" }); } catch {}
+      }
+      try { localStorage.removeItem(c._rkey); } catch {}
+    } else {
+      // Processing phase: stop the indexing job (partial doc is removed server-side).
+      c.cancelBtn.disabled = true;
+      try {
+        await api(`/apps/${appId}/files/jobs/${c.jobId}/cancel`, { method: "POST" });
+      } catch (e) {
+        toast("Cancel failed: " + e.message);
+        c.cancelBtn.disabled = false;
+      }
+    }
+  };
+
+  // 1) Init (idempotent: same file re-selected later resumes same session).
+  let init;
   try {
-    const j = await api(`/apps/${state.appId}/files/jobs/${jobId}`, { headers: { "X-API-Key": state.apiKey } });
-    msgEl.textContent = j.message || "";
-    bar.style.width = (j.progress || 0) + "%";
-    statusEl.textContent = (j.progress || 0) + "%";
-    statusEl.className = "fstatus " + j.status;
+    init = await api(`/apps/${appId}/files/uploads/init`, {
+      method: "POST",
+      body: JSON.stringify({
+        filename: file.name,
+        size_bytes: file.size,
+        last_modified: file.lastModified || null,
+        chunk_size: chunkSize,
+      }),
+    });
+  } catch (e) {
+    throw new Error(e.message || "Could not start upload");
+  }
+  const uploadId = init.upload_id;
+  c.uploadId = uploadId;
+  chunkSize = init.chunk_size || chunkSize;
+  const total = init.total_chunks;
+  const received = new Set(init.received_chunks || []);
+  try { localStorage.setItem(key, JSON.stringify({ upload_id: uploadId })); } catch {}
+  if (received.size > 0) {
+    const pct = Math.floor((received.size / total) * 50);
+    c._lastPct = pct;
+    setCard(c, pct, `Resuming… ${pct}% (${received.size}/${total} parts on server)`);
+    toast(`Resuming "${file.name}" from ${pct}%`, "ok", 2200);
+  }
+  c.active = true;
+  setPauseUI(c, "pause");
+
+  const putHeaders = () => ({ ...adminTokenHeader(), "X-API-Key": state.apiKey, "Content-Type": "application/octet-stream" });
+
+  // 2) PUT missing chunks, honouring Pause / Cancel and network loss.
+  for (let idx = 0; idx < total; idx++) {
+    if (c.cancelled) throw new Error("__CANCELLED__");
+    if (received.has(idx)) continue;
+    while (c.paused && !c.cancelled) {
+      await new Promise((r) => { c._resumeTick = r; });
+    }
+    if (c.cancelled) throw new Error("__CANCELLED__");
+    const start = idx * chunkSize;
+    const blob = file.slice(start, Math.min(start + chunkSize, file.size));
+    c.aborter = new AbortController();
+    let res;
+    try {
+      res = await fetch(`/apps/${appId}/files/uploads/${uploadId}/chunks/${idx}`, {
+        method: "PUT",
+        headers: putHeaders(),
+        body: blob,
+        signal: c.aborter.signal,
+      });
+    } catch (e) {
+      if (c.cancelled) throw new Error("__CANCELLED__");
+      if (c.paused) { idx--; continue; } // intentional pause-abort: retry chunk on resume
+      // Network down / connection lost: park as paused, resume on click or reconnect.
+      c.paused = true;
+      setPauseUI(c, "resume");
+      setCard(c, c._lastPct || 0, "Connection lost — press Resume to continue");
+      toast("Connection lost. Upload parked — press Resume when back.", "error", 4000);
+      await new Promise((r) => { c._resumeTick = r; });
+      if (c.cancelled) throw new Error("__CANCELLED__");
+      // Reconcile with the server (a doomed PUT may or may not have landed).
+      try {
+        const st = await api(`/apps/${appId}/files/uploads/${uploadId}/status`);
+        (st.received_chunks || []).forEach((k) => received.add(k));
+      } catch {}
+      setPauseUI(c, "pause");
+      idx--; // retry the same chunk
+      continue;
+    } finally {
+      c.aborter = null;
+    }
+    if (res.status === 401) { location.href = "/login"; throw new Error("Session expired — signing in again"); }
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { const d = await res.json(); detail = d.detail || JSON.stringify(d); } catch {}
+      throw new Error(detail);
+    }
+    received.add(idx);
+    const upPct = Math.floor((received.size / total) * 50);
+    c._lastPct = upPct;
+    if (!c.paused) setCard(c, upPct, `Uploading… ${upPct}%`);
+  }
+
+  // 3) All bytes on server: hide pause, complete into an indexing job.
+  if (c.cancelled) throw new Error("__CANCELLED__");
+  setPauseUI(c, "hide");
+  setCard(c, 50, "Processing…");
+  let done;
+  try {
+    done = await api(`/apps/${appId}/files/uploads/${uploadId}/complete`, { method: "POST" });
+  } catch (e) {
+    throw new Error(e.message || "Could not finish upload");
+  }
+  try { localStorage.removeItem(key); } catch {}
+  c.jobId = done.job_id;
+  await pollJob(done.job_id, c, setCard);
+  c.finished = true;
+}
+
+// Registry of live upload cards so the offline/online handlers can park/resume them.
+let _activeUploadCards = [];
+window.addEventListener("offline", () => toast("You're offline. Uploads park in place — press Resume when back.", "error", 4000));
+// Auto-resume network-parked cards when the browser comes back online.
+window.addEventListener("online", () => {
+  let n = 0;
+  for (const c of _activeUploadCards) {
+    if (c && c.paused && !c.finished && !c.jobId) {
+      c.paused = false;
+      setPauseUI(c, "pause");
+      if (c._resumeTick) { const r = c._resumeTick; c._resumeTick = null; r(); }
+      n++;
+    }
+  }
+  toast(n ? `Back online — resuming ${n} upload${n === 1 ? "" : "s"}` : "Back online", "ok", 1800);
+});
+
+const _sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function pollJob(jobId, card, setCard) {
+  // Single percentage loop — no elapsed timers, no stacked intervals.
+  // Server job progress (0-100) maps to the 50-100% processing half.
+  // A missing job (e.g. server restarted mid-processing) fails fast with a
+  // re-select hint; network blips retry with the last % kept on screen.
+  let missing = 0;
+  for (;;) {
+    await _sleep(800);
+    let j;
+    try {
+      j = await api(`/apps/${state.appId}/files/jobs/${jobId}`, { headers: { "X-API-Key": state.apiKey } });
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      if (/not found|404/i.test(msg)) {
+        missing += 1;
+        if (missing >= 15) {
+          setCard(card, 100, "Processing interrupted (server restarted?). Re-select the file to retry.", "error");
+          card.pct.textContent = "failed";
+          card.finished = true;
+          return;
+        }
+        continue;
+      }
+      setCard(card, card._lastPct == null ? 50 : card._lastPct, "Connection lost — retrying…");
+      continue;
+    }
+    missing = 0;
+    const overall = 50 + Math.round(((j.progress || 0) / 100) * 50);
+    card._lastPct = overall;
     if (j.status === "done") {
-      clearInterval(timer);
-      elapsedEl.textContent = fmtElapsed();
-      statusEl.textContent = `✓ ${j.chunks_created || 0} chunks`;
-      statusEl.className = "fstatus done";
-      bar.style.width = "100%";
-      return done();
+      setCard(card, 100, `Done — ${j.chunks_created || 0} chunks`, "done");
+      card.finished = true;
+      card.cancelBtn.style.display = "none";
+      return;
     }
     if (j.status === "error") {
-      clearInterval(timer);
-      elapsedEl.textContent = fmtElapsed();
-      statusEl.textContent = "error";
-      statusEl.className = "fstatus error";
-      msgEl.textContent = j.message || "Failed";
-      bar.style.width = "100%";
-      return done();
+      const cancelled = /cancelled/i.test(j.message || "");
+      setCard(card, 100, j.message || "Failed", "error");
+      card.pct.textContent = cancelled ? "cancelled" : "failed";
+      card.finished = true;
+      card.cancelBtn.style.display = "none";
+      return;
     }
-    // Poll every 1s (not 400ms) — a full OCR/extract job runs many seconds, so
-    // a slower poll cuts HTTP chatter without hurting perceived freshness.
-    setTimeout(() => pollJob(jobId, card, done), 1000);
-  } catch (e) {
-    clearInterval(timer);
-    statusEl.textContent = "error";
-    statusEl.className = "fstatus error";
-    msgEl.textContent = "Could not read progress: " + e.message;
-    return done();
+    setCard(card, overall, j.message || `Processing… ${overall}%`);
   }
 }
 
@@ -1462,11 +2108,18 @@ $("memScrim").addEventListener("click", (e) => { if (e.target === $("memScrim"))
 
 /* ---------------- AI / LLM API modal ---------------- */
 let _apiAppsCache = [];
-let _apiMode = "cloud"; // "cloud" | "local"
+let _apiMode = "cloud"; // "cloud" | "local" — separate panels, values never wiped
 let _apiModels = [];    // fetched model IDs
 let _apiBusy = false;
+let _apiPresets = [];   // saved named APIs
 
 const API_LOCAL_DEFAULT = "http://localhost:11434/v1";
+
+/* URL for the active connection kind: cloud → provider override (may be blank),
+   local → server URL. */
+function apiConnUrl() {
+  return (_apiMode === "cloud" ? $("apiProviderUrl").value : $("apiBaseUrl").value).trim();
+}
 
 /* ----- model combobox ----- */
 function renderModelList() {
@@ -1509,7 +2162,7 @@ document.addEventListener("click", (e) => {
 });
 
 async function fetchApiModels(showResult = true) {
-  const base = $("apiBaseUrl").value.trim();
+  const base = apiConnUrl();
   const key = $("apiLlmKey").value.trim();
   const hint = $("apiModelsHint");
   if (_apiMode === "cloud") {
@@ -1526,10 +2179,10 @@ async function fetchApiModels(showResult = true) {
     if (r.ok && _apiModels.length && !$("apiModel").value.trim()) $("apiModel").value = _apiModels[0];
     hint.innerHTML = r.ok
       ? `<span style="color:var(--ok)">● ${esc(r.message)}</span>`
-      : `<span style="color:var(--err)">● ${esc(r.message)}</span>`;
+      : `<span style="color:var(--err)">● ${esc(r.message)}</span><div class="hint">Listing needs an endpoint that supports it (Gemini's default URL doesn't — that's normal). Type the model manually, e.g. gemini-2.0-flash or gemini-2.5-flash, then Test connection.</div>`;
   } catch (e) {
     _apiModels = [];
-    hint.innerHTML = `<span style="color:var(--err)">● ${esc(e.message)}</span>`;
+    hint.innerHTML = `<span style="color:var(--err)">● ${esc(e.message)}</span><div class="hint">Could not list models — type it manually, e.g. gemini-2.0-flash, then Test connection.</div>`;
   }
   _apiBusy = false;
   renderModelList();
@@ -1537,25 +2190,14 @@ async function fetchApiModels(showResult = true) {
 $("apiModelLoad").onclick = () => fetchApiModels(true);
 $("apiModelRefresh").onclick = () => fetchApiModels(true);
 
-/* ----- mode toggle (cloud = key + optional provider URL, local = URL only) ----- */
+/* ----- mode toggle: two distinctive panels, inputs preserved on switch ----- */
 function setApiMode(mode) {
   _apiMode = mode;
   $("apiModeCloud").classList.toggle("primary", mode === "cloud");
   $("apiModeLocal").classList.toggle("primary", mode === "local");
-  $("apiKeyRow").style.display = mode === "cloud" ? "" : "none";
-  $("apiBaseRow").style.display = ""; // shown in BOTH modes
-  const baseLabel = document.querySelector("#apiBaseRow label");
-  const baseHint = $("apiBaseHint");
-  if (mode === "cloud") {
-    baseLabel.textContent = "Base URL (optional)";
-    baseHint.textContent = "Optional. Leave blank to use the default provider (e.g. Gemini), or set an OpenAI-compatible one such as https://openrouter.ai/api/v1 for OpenRouter.";
-    $("apiLlmKey").value = "";
-  } else {
-    baseLabel.textContent = "Base URL";
-    baseHint.textContent = "Your local LLaMA/Ollama server, OpenAI-compatible.";
-    const b = $("apiBaseUrl");
-    if (!b.value) b.value = API_LOCAL_DEFAULT;
-  }
+  $("apiCloudPanel").style.display = mode === "cloud" ? "flex" : "none";
+  $("apiLocalPanel").style.display = mode === "local" ? "flex" : "none";
+  if (mode === "local" && !$("apiBaseUrl").value.trim()) $("apiBaseUrl").value = API_LOCAL_DEFAULT;
   $("apiModelsHint").innerHTML = "";
   renderModelList();
 }
@@ -1581,16 +2223,96 @@ async function refreshApiModalScope() {
     if (prev && apps.some(a => a.id === prev)) sel.value = prev;
     else if (state.appId) sel.value = state.appId;
   } catch (e) { toast("API modal: " + e.message); }
+  await loadApiPresets();
+}
+
+/* ----- saved presets ----- */
+async function loadApiPresets(keepSel) {
+  try {
+    _apiPresets = await api("/api/llm-presets");
+  } catch (e) { _apiPresets = []; toast("Load saved APIs: " + e.message); }
+  const sel = $("apiPresetSel");
+  // Default to "+ New saved API…": auto-selecting an existing preset once
+  // silently OVERWROTE it on save (the "vanishing API" bug). Remember the
+  // user's last explicit pick instead.
+  let prev = keepSel !== undefined ? keepSel : sel.value;
+  if (keepSel === undefined && !prev) {
+    try { prev = localStorage.getItem("rag_preset_sel") || "__new__"; } catch { prev = "__new__"; }
+  }
+  sel.innerHTML = `<option value="__new__">+ New saved API…</option>` +
+    _apiPresets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.llm_connection === "local" ? "local" : "cloud"}${p.llm_model ? " · " + esc(p.llm_model) : ""} (${p.app_count} app${p.app_count === 1 ? "" : "s"})</option>`).join("");
+  if (prev && (prev === "__new__" || _apiPresets.some(p => p.id === prev))) sel.value = prev;
+  else sel.value = "__new__";
+  const appSel = $("apiAppPresetSel");
+  const aprev = appSel.value;
+  appSel.innerHTML = `<option value="">Custom values (fields below)</option>` +
+    _apiPresets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.llm_connection === "local" ? "local" : "cloud"}</option>`).join("");
+  if (aprev && (aprev === "" || _apiPresets.some(p => p.id === aprev))) appSel.value = aprev;
+}
+
+function selectedPreset() {
+  const id = $("apiPresetSel").value;
+  return id && id !== "__new__" ? _apiPresets.find(p => p.id === id) : null;
+}
+
+function fillConnectionFields(conn, base, key, model) {
+  const mode = conn === "local" ? "local" : "cloud";
+  setApiMode(mode);
+  if (mode === "cloud") {
+    $("apiLlmKey").value = key || "";
+    $("apiProviderUrl").value = base || "";
+  } else {
+    $("apiBaseUrl").value = base || "";
+  }
+  $("apiModel").value = model || "";
+  _apiModels = [];
+  renderModelList();
+}
+
+/* Primary-button label per context. */
+function paintApiSaveLabel() {
+  const scope = $("apiScope").value;
+  $("apiSave").textContent =
+    scope === "preset" ? (selectedPreset() ? "Save API" : "Create API")
+    : scope === "app" ? ($("apiAppPresetSel").value ? "USE THIS" : "Save")
+    : "Save";
 }
 
 async function loadApiFields() {
   const scope = $("apiScope").value;
   $("apiAppRow").style.display = scope === "app" ? "" : "none";
+  $("apiPresetRow").style.display = scope === "preset" ? "flex" : "none";
+  $("apiAppPresetRow").style.display = scope === "app" ? "" : "none";
   $("apiTestResult").innerHTML = "";
   $("apiModelsHint").innerHTML = "";
+  $("apiKeySavedHint").style.display = "none";
   _apiModels = [];
   $("apiModel").value = "";
   renderModelList();
+  $("apiScopeHint").textContent =
+    scope === "preset" ? "Save a named API once — test it, load its models, done."
+    : scope === "app" ? "Pick a saved API for this app (tweak the model if you like), then USE THIS."
+    : "One connection every app follows unless it has its own.";
+  if (scope === "preset") {
+    const p = selectedPreset();
+    if (!p) {
+      $("apiPresetName").value = "";
+      $("apiTitle").textContent = "AI (LLM) API — new saved API";
+      $("apiPresetDelete").style.display = "none";
+      fillConnectionFields("cloud", "", "", "");
+    } else {
+      $("apiPresetName").value = p.name;
+      $("apiTitle").textContent = "AI (LLM) API — “" + p.name + "”";
+      $("apiPresetDelete").style.display = "";
+      // Key is never returned by the API: empty field means "keep stored key".
+      fillConnectionFields(p.llm_connection, p.llm_base_url || "", "", p.llm_model || "");
+      $("apiLlmKey").placeholder = p.has_api_key ? "•••••• (stored — blank keeps it)" : "sk-…";
+      if (p.has_api_key) $("apiKeySavedHint").style.display = "";
+    }
+    paintApiSaveLabel();
+    return;
+  }
+  $("apiLlmKey").placeholder = "sk-…";
   const base = $("apiBaseUrl"), key = $("apiLlmKey"), model = $("apiModel");
   let conn = null, savedBase = "", savedKey = "", savedModel = "";
   if (scope === "global") {
@@ -1599,25 +2321,55 @@ async function loadApiFields() {
       conn = g.llm_connection; savedBase = g.llm_base_url || ""; savedKey = g.llm_api_key || ""; savedModel = g.llm_model || "";
       $("apiTitle").textContent = "AI (LLM) API";
     } catch (e) { toast("Load global API: " + e.message); }
+    fillConnectionFields(conn || (savedBase ? "local" : "cloud"), savedBase, savedKey, savedModel);
   } else {
     const aid = $("apiAppSel").value;
-    if (!aid) { base.value = key.value = model.value = ""; return; }
+    if (!aid) { base.value = key.value = model.value = ""; paintApiSaveLabel(); return; }
     try {
       const a = await api("/apps/" + aid);
-      conn = a.llm_connection; savedBase = a.llm_base_url || ""; savedKey = a.llm_api_key || ""; savedModel = a.llm_model || "";
       $("apiTitle").textContent = "AI (LLM) API — " + a.name;
+      $("apiAppPresetSel").value = a.llm_preset_id || "";
+      const linked = (a.llm_preset_id && _apiPresets.find(p => p.id === a.llm_preset_id)) || null;
+      if (linked) {
+        // Show the linked API's values for tweaking; blank key keeps what's stored.
+        fillConnectionFields(linked.llm_connection, linked.llm_base_url || "", "", linked.llm_model || "");
+        $("apiLlmKey").placeholder = linked.has_api_key ? "•••••• (stored — blank keeps it)" : "sk-…";
+        if (linked.has_api_key) $("apiKeySavedHint").style.display = "";
+      } else {
+        conn = a.llm_connection; savedBase = a.llm_base_url || ""; savedKey = a.llm_api_key || ""; savedModel = a.llm_model || "";
+        fillConnectionFields(conn || (savedBase ? "local" : "cloud"), savedBase, savedKey, savedModel);
+      }
     } catch (e) { toast("Load app API: " + e.message); }
   }
-  // Determine mode: stored connection, else infer (base URL present → local).
-  const mode = conn === "local" ? "local" : conn === "cloud" ? "cloud" : savedBase ? "local" : "cloud";
-  setApiMode(mode);
-  base.value = savedBase;
-  key.value = savedKey;
-  model.value = savedModel;
+  paintApiSaveLabel();
   // Never auto-fetch: the user must explicitly load models for this connection.
 }
 $("apiScope").onchange = loadApiFields;
 $("apiAppSel").onchange = loadApiFields;
+$("apiPresetSel").onchange = () => {
+  try { localStorage.setItem("rag_preset_sel", $("apiPresetSel").value); } catch {}
+  loadApiFields();
+};
+$("apiAppPresetSel").onchange = paintApiSaveLabel;
+
+$("apiPresetDelete").onclick = async () => {
+  const p = selectedPreset();
+  if (!p) return;
+  cfDialog(
+    "Delete saved API?",
+    `Remove <b>“${esc(p.name)}”</b>? Apps using it fall back to the global AI. Their data is kept.`,
+    "Delete", "danger",
+    async () => {
+      try {
+        await api("/api/llm-presets/" + p.id, { method: "DELETE" });
+        toast("Saved API deleted", "ok");
+        await loadApiPresets("__new__");
+        await loadApiFields();
+        await refreshApiModalScope();
+      } catch (e) { toast("Delete failed: " + e.message); }
+    }
+  );
+};
 
 $("apiClose").onclick = closeApiModal;
 $("apiScrim").addEventListener("click", (e) => { if (e.target === $("apiScrim")) closeApiModal(); });
@@ -1625,7 +2377,7 @@ $("apiScrim").addEventListener("click", (e) => { if (e.target === $("apiScrim"))
 $("apiTest").onclick = async () => {
   const btn = $("apiTest");
   const box = $("apiTestResult");
-  const base = $("apiBaseUrl").value.trim();
+  const base = apiConnUrl();
   const key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
   if (_apiMode === "cloud" && !key) { toast("Enter your API key first"); return; }
@@ -1645,27 +2397,71 @@ $("apiTest").onclick = async () => {
 
 $("apiSave").onclick = async () => {
   const scope = $("apiScope").value;
-  let base = $("apiBaseUrl").value.trim();
-  let key = $("apiLlmKey").value.trim();
+  const base = apiConnUrl();
+  const key = $("apiLlmKey").value; // raw: empty = keep stored key (preset edit) / clear (global/app)
   const model = $("apiModel").value.trim();
-  const connection = _apiMode; // mutually exclusive: cloud → base cleared, local → key cleared
+  const connection = _apiMode; // mutually exclusive panels: cloud ↔ local
   const btn = $("apiSave");
   btn.disabled = true; btn.textContent = "Saving…";
   try {
-    const payload = { llm_connection: connection, llm_model: model, llm_base_url: base, llm_api_key: key };
+    if (scope === "preset") {
+      const name = $("apiPresetName").value.trim();
+      if (!name) { toast("Give this API a name (e.g. ecom)"); btn.disabled = false; btn.textContent = "Create API"; return; }
+      const existing = selectedPreset();
+      const payload = { name, llm_connection: connection, llm_model: model, llm_base_url: base };
+      if (key.trim() || !existing) payload.llm_api_key = key.trim();
+      let saved;
+      if (existing) {
+        saved = await api("/api/llm-presets/" + existing.id, { method: "PUT", body: JSON.stringify(payload) });
+        toast(`Saved API “${saved.name}” updated — its apps follow immediately`, "ok");
+      } else {
+        saved = await api("/api/llm-presets", { method: "POST", body: JSON.stringify(payload) });
+        toast(`Saved API “${saved.name}” created`, "ok");
+      }
+      await refreshApiModalScope();
+      await loadApiPresets(saved.id);
+      await loadApiFields();
+      btn.disabled = false;
+      return;
+    }
+    const payload = { llm_connection: connection, llm_model: model, llm_base_url: base, llm_api_key: key.trim() };
     if (scope === "global") {
       await api("/apps/llm-settings", { method: "PUT", body: JSON.stringify(payload) });
       toast(connection === "cloud" ? "Global AI saved — cloud API key for all apps" : "Global AI saved — local model for all apps", "ok");
     } else {
       const aid = $("apiAppSel").value;
-      if (!aid) { toast("Select a specific app first"); btn.disabled = false; btn.textContent = "Save"; return; }
-      const a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify(payload) });
+      if (!aid) { toast("Select a specific app first"); btn.disabled = false; paintApiSaveLabel(); return; }
+      const presetId = $("apiAppPresetSel").value;
+      let a;
+      if (presetId) {
+        // USE THIS: save any tweaks (e.g. model) back to the preset first,
+        // then point this app at it.
+        const p = _apiPresets.find(x => x.id === presetId);
+        const keyChanged = key.trim() !== "";
+        const changed = !p
+          || p.llm_connection !== connection
+          || (p.llm_base_url || "") !== base
+          || (p.llm_model || "") !== model
+          || keyChanged;
+        if (changed) {
+          const upd = { llm_connection: connection, llm_model: model, llm_base_url: base };
+          if (keyChanged) upd.llm_api_key = key.trim();
+          await api("/api/llm-presets/" + presetId, { method: "PUT", body: JSON.stringify(upd) });
+          await loadApiPresets(presetId);
+        }
+        a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify({ llm_preset_id: presetId }) });
+        toast(`App '${a.name}' now uses this API`, "ok");
+      } else {
+        // Custom values: drop any preset link so these fields take effect.
+        a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify({ ...payload, llm_preset_id: null }) });
+        toast("AI saved for app '" + a.name + "'", "ok");
+      }
       state._appDetail = a;
-      toast("AI saved for app '" + a.name + "'", "ok");
     }
     closeApiModal();
   } catch (e) { toast("Save failed: " + e.message); }
-  btn.disabled = false; btn.textContent = "Save";
+  btn.disabled = false;
+  paintApiSaveLabel();
 };
 
 $("btnApi").onclick = async () => {
@@ -1938,6 +2734,189 @@ $("cacheClearAll").onclick = async () => {
     }
   );
 };
+/* ---------------- users admin (SaaS accounts) ---------------- */
+function fmtTokens(n) { return Number(n || 0).toLocaleString("en-US"); }
+
+$("btnUsers").onclick = async () => {
+  $("usersScrim").classList.add("open");
+  $("nuUsername").value = ""; $("nuPassword").value = "";
+  await loadUsers();
+};
+$("usersClose").onclick = () => $("usersScrim").classList.remove("open");
+$("usersScrim").addEventListener("click", (e) => { if (e.target === $("usersScrim")) $("usersScrim").classList.remove("open"); });
+
+async function loadUsers() {
+  const box = $("usersList");
+  box.innerHTML = '<div class="hint">Loading accounts…</div>';
+  try {
+    const users = await api("/api/users");
+    box.innerHTML = "";
+    if (!users.length) { box.innerHTML = '<div class="hint">No accounts yet — create one above.</div>'; return; }
+    for (const u of users) box.appendChild(userCard(u));
+  } catch (e) {
+    box.innerHTML = `<div class="hint" style="color:var(--err)">${esc(e.message)}</div>`;
+  }
+}
+
+function userCard(u) {
+  const div = document.createElement("div");
+  div.className = "app-item user-item";
+  const limitTxt = u.token_limit_total == null ? "unlimited" : fmtTokens(u.token_limit_total);
+  const rateTxt = u.rate_limit_per_min == null ? "default (60/min)" : u.rate_limit_per_min + "/min";
+  const created = new Date(u.created_at).toLocaleDateString();
+  let pct = null;
+  if (u.token_limit_total != null && u.token_limit_total > 0) pct = Math.min(100, (u.tokens_used / u.token_limit_total) * 100);
+  else if (u.token_limit_total === 0) pct = 100;
+  div.innerHTML = `
+    <div class="row2">
+      <div class="grow">
+        <div class="name">${esc(u.username)}
+          <span class="badge${u.role === "admin" ? " admin" : ""}">${esc(u.role)}</span>
+          ${u.enabled ? "" : '<span class="badge off">disabled</span>'}
+        </div>
+        <div class="meta">${u.apps_count} app${u.apps_count === 1 ? "" : "s"} · ${fmtTokens(u.tokens_used)} / ${limitTxt} tokens · ${esc(rateTxt)} · since ${created}</div>
+        ${pct !== null ? `<div class="qbar"><i style="width:${pct}%" class="${pct >= 90 ? "hot" : ""}"></i></div>` : ""}
+      </div>
+      <button class="btn sm" data-act="edit">Edit</button>
+      <button class="btn sm danger" data-act="del">Delete</button>
+    </div>
+    <form class="uedit" hidden autocomplete="off">
+      <label style="margin-top:8px">New password (blank = unchanged)</label>
+      <input type="password" class="ue-pass" placeholder="Leave blank to keep the current password" autocomplete="new-password">
+      <div class="row" style="margin-top:4px">
+        <div class="grow">
+          <label>Lifetime token limit</label>
+          <div class="row">
+            <select class="ue-tl-mode" style="width:auto">
+              <option value="none">Unlimited</option>
+              <option value="set">Limited to…</option>
+            </select>
+            <input type="text" class="ue-tl-val grow" placeholder="e.g. 5000000" inputmode="numeric" spellcheck="false" disabled>
+          </div>
+        </div>
+        <div class="grow">
+          <label>Rate limit / minute</label>
+          <div class="row">
+            <select class="ue-rl-mode" style="width:auto">
+              <option value="default">Default (60)</option>
+              <option value="set">Custom…</option>
+            </select>
+            <input type="text" class="ue-rl-val grow" placeholder="e.g. 120" inputmode="numeric" spellcheck="false" disabled>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px;align-items:center">
+        <span class="hint" style="margin:0 auto 0 0">Disabling instantly logs them out and stops every API/webhook call for their apps.</span>
+        <button type="button" class="btn sm ue-disable"></button>
+        <button type="submit" class="btn sm primary">Save changes</button>
+      </div>
+    </form>`;
+
+  // Seed edit form from current values
+  const form = div.querySelector(".uedit");
+  const tlMode = form.querySelector(".ue-tl-mode"), tlVal = form.querySelector(".ue-tl-val");
+  const rlMode = form.querySelector(".ue-rl-mode"), rlVal = form.querySelector(".ue-rl-val");
+  tlMode.value = u.token_limit_total == null ? "none" : "set";
+  tlVal.value = u.token_limit_total == null ? "" : String(u.token_limit_total);
+  rlMode.value = u.rate_limit_per_min == null ? "default" : "set";
+  rlVal.value = u.rate_limit_per_min == null ? "" : String(u.rate_limit_per_min);
+  const syncTl = () => { tlVal.disabled = tlMode.value !== "set"; };
+  const syncRl = () => { rlVal.disabled = rlMode.value !== "set"; };
+  tlMode.onchange = syncTl; rlMode.onchange = syncRl;
+  syncTl(); syncRl();
+
+  const disableBtn = form.querySelector(".ue-disable");
+  const renderDisableBtn = () => {
+    disableBtn.textContent = u.enabled ? "Disable account" : "Enable account";
+    disableBtn.classList.toggle("danger", u.enabled);
+  };
+  renderDisableBtn();
+
+  div.querySelector('[data-act="edit"]').onclick = () => {
+    form.hidden = !form.hidden;
+    div.classList.toggle("uedit-open", !form.hidden);
+  };
+
+  disableBtn.onclick = async () => {
+    const next = !u.enabled;
+    const doIt = async () => {
+      try {
+        await api("/api/users/" + u.id, { method: "PUT", body: JSON.stringify({ enabled: next }) });
+        toast(next ? "Account enabled" : "Account disabled — their apps stop answering immediately", "ok");
+        loadUsers();
+      } catch (e) { toast("Failed: " + e.message); }
+    };
+    if (next) return doIt();
+    cfDialog(
+      "Disable this account?",
+      `<b>${esc(u.username)}</b> will be logged out everywhere and all of their apps' API keys & webhooks are rotated (calls fail instantly). Nothing is deleted.`,
+      "Disable", "danger", doIt
+    );
+  };
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const payload = {};
+    const pass = form.querySelector(".ue-pass").value;
+    if (pass) payload.password = pass;
+    if (tlMode.value === "set") {
+      const v = tlVal.value.trim();
+      if (!/^\d+$/.test(v)) return toast("Token limit must be a whole number of tokens");
+      payload.token_limit_total = parseInt(v, 10);
+    } else {
+      payload.token_limit_total = null;
+    }
+    if (rlMode.value === "set") {
+      const v = rlVal.value.trim();
+      if (!/^\d+$/.test(v)) return toast("Rate limit must be a whole number per minute");
+      payload.rate_limit_per_min = parseInt(v, 10);
+    } else {
+      payload.rate_limit_per_min = null;
+    }
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await api("/api/users/" + u.id, { method: "PUT", body: JSON.stringify(payload) });
+      toast("Account updated", "ok");
+      await loadUsers();
+    } catch (err) { toast("Save failed: " + err.message); }
+    btn.disabled = false; btn.textContent = "Save changes";
+  };
+
+  div.querySelector('[data-act="del"]').onclick = () => {
+    cfDialog(
+      "Delete this account?",
+      `This permanently deletes <b>${esc(u.username)}</b> and EVERY app they own — documents, chunks and chat included. Usage history is kept.`,
+      "Delete account", "danger",
+      async () => {
+        try {
+          await api("/api/users/" + u.id, { method: "DELETE" });
+          toast("Account deleted", "ok");
+          await Promise.all([loadUsers(), loadApps()]);
+        } catch (e) { toast("Delete failed: " + e.message); }
+      }
+    );
+  };
+  return div;
+}
+
+$("nuCreate").onclick = async () => {
+  const username = $("nuUsername").value.trim();
+  const password = $("nuPassword").value;
+  if (!username || !password) return toast("Username and password are required");
+  if (password.length < 6) return toast("Password must be at least 6 characters");
+  const body = { username, password, role: $("nuRole").value };
+  const btn = $("nuCreate");
+  btn.disabled = true; btn.textContent = "Creating…";
+  try {
+    const u = await api("/api/users", { method: "POST", body: JSON.stringify(body) });
+    toast(`Account '${u.username}' created`, "ok");
+    $("nuUsername").value = ""; $("nuPassword").value = "";
+    await loadUsers();
+  } catch (e) { toast("Create failed: " + e.message); }
+  btn.disabled = false; btn.textContent = "Create account";
+};
+
 function addMsg(html, cls) {
   const m = document.createElement("div");
   m.className = "msg " + cls;
@@ -1962,6 +2941,7 @@ async function sendQuery() {
   if (!q) return;
   if (!state.appId) { toast("Create or select an app first"); return; }
   $("queryInput").value = "";
+  autoGrowComposer();
   addMsg(esc(q), "user");
   const pending = addMsg('<span class="loading-dots">Thinking… searching & generating</span><span class="tt"></span>', "bot");
   // Live elapsed timer on the thinking bubble so users can see progress instead
@@ -2003,8 +2983,17 @@ async function sendQuery() {
   } catch (e) {
     clearInterval(ttTimer);
     pending.remove();
-    toast("Query failed: " + e.message);
-    addMsg("⚠ Query error: " + esc(e.message), "bot");
+    const msg = (e && e.message) || "request failed";
+    if (!navigator.onLine) {
+      toast("You're offline — message not sent", "error");
+      $("queryInput").value = q; // keep the text so nothing is lost
+      addMsg("⚠ You're offline. Reconnect and press Send again — your question was kept in the box.", "bot");
+    } else {
+      toast("Query failed: " + msg);
+      const apiHint = /401|403|api key|unauthorized|model|llm|connection|502|503|timed out|not found/i.test(msg)
+        ? " Check this app's AI connection (API button, top bar)." : "";
+      addMsg("⚠ Query error: " + esc(msg) + esc(apiHint), "bot");
+    }
   }
   btn.disabled = false;
 }
@@ -2012,6 +3001,33 @@ $("btnSend").onclick = sendQuery;
 $("queryInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendQuery(); }
 });
+/* ChatGPT-style composer: start as a single compact line, grow only while
+   typing (capped), then shrink back after send — so the input never covers
+   the screen or gets pushed below the fold on mobile. */
+function autoGrowComposer() {
+  const ta = $("queryInput");
+  if (!ta) return;
+  ta.style.height = "auto";
+  const cap = window.innerWidth <= 660 ? 120 : 150;
+  ta.style.height = Math.min(ta.scrollHeight, cap) + "px";
+  ta.style.overflowY = ta.scrollHeight > cap ? "auto" : "hidden";
+}
+$("queryInput").addEventListener("input", autoGrowComposer);
+/* Keep the pinned composer above the on-screen keyboard (iOS especially):
+   when the field is focused, ensure the message list settles to the bottom. */
+$("queryInput").addEventListener("focus", () => {
+  setTimeout(() => {
+    const m = $("messages");
+    if (m) m.scrollTop = m.scrollHeight;
+  }, 150);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => {
+    const m = $("messages");
+    if (m && document.activeElement === $("queryInput")) m.scrollTop = m.scrollHeight;
+  });
+}
+autoGrowComposer();
 
 function storedMsg(m) {
   if (m.role === "user") { addMsg(esc(m.content), "user"); return; }
@@ -2069,6 +3085,15 @@ $("btnClearChat").onclick = () => {
   initTheme();
   initSidebar();
   initSidebarResizer();
+  // Who is signed in? The session token is only a fast-path cache; the server
+  // decides the role (and rejects disabled/deleted accounts immediately).
+  try {
+    const me = await api("/api/auth/status");
+    if (!me || !me.authenticated) { location.replace("/login"); return; }
+    state.role = me.role || "user";
+    state.username = me.username || "";
+  } catch { return; } // api() already redirects on 401
+  applyRoleUI();
   await refreshHealth();
   await loadApps();
   updateAppBadge();
@@ -2078,6 +3103,19 @@ $("btnClearChat").onclick = () => {
   if (saved) { try { await selectApp(saved); } catch {} }
   renderFiles();
 })();
+
+// Role-aware console: admins get the Users panel and the global AI scope;
+// customers see only their own apps (server enforces the same rules).
+function applyRoleUI() {
+  if (isAdmin()) {
+    $("btnUsers").style.display = "";
+  } else {
+    // Customers cannot touch global LLM settings — remove that option entirely.
+    const opt = $("apiScope").querySelector('option[value="global"]');
+    if (opt) opt.remove();
+    $("apiScope").value = "preset";
+  }
+}
 setInterval(refreshHealth, 30000);
 </script>
 </body>

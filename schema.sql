@@ -29,6 +29,29 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- ============================================================
+-- Users table: SaaS accounts for the console (multi-user).
+-- role 'admin' = platform owner; 'user' = customer account that
+-- owns its own apps. token_limit_total is a LIFETIME cap on
+-- tokens_in + tokens_out (NULL = unlimited); rate_limit_per_min
+-- caps requests/minute across the account's apps (NULL = default).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS users (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username            VARCHAR(64) UNIQUE NOT NULL,
+    password_hash       VARCHAR(255) NOT NULL,
+    role                VARCHAR(10) NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+    enabled             BOOLEAN DEFAULT true,
+    token_limit_total   BIGINT,
+    rate_limit_per_min  INTEGER,
+    created_at          TIMESTAMPTZ DEFAULT now(),
+    updated_at          TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TRIGGER update_users_modtime
+    BEFORE UPDATE ON users
+    FOR EACH ROW EXECUTE FUNCTION update_modified_column();
+
+-- ============================================================
 -- Apps table: per-tenant configuration
 -- ============================================================
 CREATE TABLE IF NOT EXISTS apps (
@@ -55,9 +78,12 @@ CREATE TABLE IF NOT EXISTS apps (
     llm_model        VARCHAR(200),
     llm_connection   VARCHAR(10),
     enabled          BOOLEAN DEFAULT true,
+    owner_id         UUID REFERENCES users(id) ON DELETE CASCADE,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
+
+CREATE INDEX IF NOT EXISTS idx_apps_owner_id ON apps(owner_id);
 
 CREATE TRIGGER update_apps_modtime
     BEFORE UPDATE ON apps
@@ -123,6 +149,8 @@ CREATE INDEX IF NOT EXISTS idx_chunks_embedding
     WITH (m = 16, ef_construction = 64);
 
 CREATE INDEX IF NOT EXISTS idx_chunks_tsv ON chunks USING GIN(tsv);
+-- Trigram index so family/typo substring lookups (ILIKE '%mouse%') stay fast at scale.
+CREATE INDEX IF NOT EXISTS idx_chunks_content_trgm ON chunks USING GIN (content gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_chunks_app_id ON chunks(app_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_parent_chunk_id ON chunks(parent_chunk_id);

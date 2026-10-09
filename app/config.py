@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     # Cache
     DEFAULT_CACHE_TTL: int = 3600
 
+    # How long cached answers survive (seconds, env-overridable). Auto-cached
+    # Q&A persist for days so "Use cache" keeps working; hand-written entries
+    # persist for months. Uploads/toggles/deletes still invalidate an app's
+    # cache immediately, so a longer TTL can never serve answers from stale
+    # documents. Redis maxmemory + allkeys-lru bounds total memory regardless.
+    AUTO_CACHE_TTL_SECONDS: int = 7 * 24 * 3600
+    CUSTOM_CACHE_TTL_SECONDS: int = 90 * 24 * 3600
+
+    # Uploads: per-file size cap in MB (validation + early-reject ceiling).
+    # Raise it if you need bigger documents; extraction/OCR time grows with it.
+    UPLOAD_MAX_MB: int = 25
+
     # Generation wall-clock budget (seconds) for cloud providers. A real RAG
     # answer (full context + up to 800 output tokens) routinely takes 5-15s on
     # free tiers, so 25s fits while never hanging for a minute. Local
@@ -50,6 +62,11 @@ class Settings(BaseSettings):
     # Keep these strong and secret; they gate every console/management route.
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
+    # Second admin (same privileges) — optional. Add more via ADMIN_EXTRA_USERS JSON if needed.
+    ADMIN2_USERNAME: str = ""
+    ADMIN2_PASSWORD: str = ""
+    # Optional comma-separated extra users as "user:pass" or JSON list. Kept for extensibility.
+    ADMIN_EXTRA_USERS: str = ""
     # High-entropy secret used to HMAC-sign the login session cookie.
     AUTH_SECRET: str = ""
 

@@ -12,19 +12,28 @@ No originals are persisted; only extracted text is returned.
 
 import logging
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from app.config import get_settings
+
 logger = logging.getLogger(__name__)
 
-MAX_FILE_BYTES = 25 * 1024 * 1024  # 25 MB
+# Per-file upload cap (MB) — configurable via UPLOAD_MAX_MB in .env.
+MAX_FILE_BYTES = max(1, int(get_settings().UPLOAD_MAX_MB)) * 1024 * 1024
 _PDF_PAGE_MIN_CHARS = 40  # below this a page is assumed scanned and gets OCR'd
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 
 _MAIN_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+# Heavy helpers (poppler, tesseract) run at lower CPU priority so bulk uploads
+# never starve the API event loop / production site on small boxes. Outputs are
+# byte-identical; only scheduling priority changes.
+_NICE = ["nice", "-n", "10"] if shutil.which("nice") else []
 
 
 def file_extension(filename: str) -> str:
@@ -114,7 +123,7 @@ def _extract_docx(data: bytes) -> str:
 def _run(cmd: List[str], timeout: int = 120) -> bytes:
     try:
         return subprocess.run(
-            cmd, capture_output=True, timeout=timeout, check=False
+            [*_NICE, *cmd], capture_output=True, timeout=timeout, check=False
         ).stdout
     except FileNotFoundError:
         logger.warning("Missing system tool for: %s", cmd[0])
@@ -191,6 +200,43 @@ def _pdf_page_count(pdf_path: str) -> int:
     return 1
 
 
+def _ocr_image(img) -> str:
+    """OCR a single rendered page image with a low-priority tesseract process.
+
+    Byte-identical parameters to the previous
+    ``pytesseract.image_to_string(img, lang="eng", config="--psm 6")`` call —
+    same binary, same flags — just spawned via ``nice`` so OCR can't monopolize
+    the CPU while the API keeps serving.
+    """
+    png_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            img.save(tmp, format="PNG")
+            png_path = tmp.name
+        proc = subprocess.run(
+            [*_NICE, "tesseract", png_path, "stdout", "-l", "eng", "--psm", "6"],
+            capture_output=True,
+            timeout=180,
+            check=False,
+        )
+        return proc.stdout.decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        logger.warning("tesseract binary not found; skipping OCR")
+        return ""
+    except subprocess.TimeoutExpired:
+        logger.warning("tesseract timed out on a page; skipping it")
+        return ""
+    except Exception as e:  # noqa: BLE001
+        logger.warning("OCR failed: %s", e)
+        return ""
+    finally:
+        if png_path and os.path.exists(png_path):
+            try:
+                os.unlink(png_path)
+            except OSError:
+                pass
+
+
 def _ocr_pdf_pages(
     pdf_path: str,
     pages: List[int],
@@ -199,17 +245,17 @@ def _ocr_pdf_pages(
 ) -> Dict[int, str]:
     """Render 1-based page numbers to images and OCR them."""
     from pdf2image import convert_from_path
-    import pytesseract
 
     out: Dict[int, str] = {}
     total = len(pages)
     for pi, page in enumerate(pages):
         try:
-            images = convert_from_path(pdf_path, first_page=page, last_page=page, dpi=200)
-            text = "".join(
-                pytesseract.image_to_string(img, lang="eng", config="--psm 6")
-                for img in images
+            # thread_count=1 bounds poppler's own parallelism; pages are already
+            # sequential and the ingestion semaphore caps overall concurrency.
+            images = convert_from_path(
+                pdf_path, first_page=page, last_page=page, dpi=200, thread_count=1
             )
+            text = "".join(_ocr_image(img) for img in images)
         except Exception as e:  # noqa: BLE001
             logger.warning("OCR failed on page %s: %s", page, e)
             text = ""

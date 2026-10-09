@@ -28,6 +28,43 @@ class Base(DeclarativeBase):
     pass
 
 
+class User(Base):
+    """SaaS account (console login).
+
+    ``role='admin'`` is the platform owner: sees and manages every user and
+    every app. ``role='user'`` is a customer account: manages ONLY the apps it
+    owns (created while logged in as that user).
+
+    ``token_limit_total`` is a LIFETIME cap on tokens_in + tokens_out summed
+    across all of the user's apps (NULL = unlimited). Once usage reaches it,
+    every /query and webhook call for that user's apps fails with 429 until an
+    admin raises or removes the limit.
+
+    ``rate_limit_per_min`` caps requests per minute across the user's apps
+    (NULL = server default).
+    """
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    username: Mapped[str] = mapped_column(VARCHAR(64), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(VARCHAR(255), nullable=False)
+    role: Mapped[str] = mapped_column(VARCHAR(10), default="user", nullable=False)
+    enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
+    token_limit_total: Mapped[Optional[int]] = mapped_column(BIGINT, nullable=True)
+    rate_limit_per_min: Mapped[Optional[int]] = mapped_column(INTEGER, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    apps: Mapped[List["App"]] = relationship("App", back_populates="owner")
+
+
 class App(Base):
     __tablename__ = "apps"
 
@@ -57,13 +94,27 @@ class App(Base):
     llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
     llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
     llm_connection: Mapped[Optional[str]] = mapped_column(VARCHAR(10), nullable=True, comment="'cloud' (API key) or 'local' (self-hosted URL); mutually exclusive")
+    llm_preset_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("llm_presets.id", ondelete="SET NULL"),
+        nullable=True,
+        comment="Saved LLM API preset assigned to this app. Wins over the legacy per-app llm_* fields.",
+    )
     enabled: Mapped[bool] = mapped_column(BOOLEAN, default=True)
+    owner_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        comment="Owning SaaS user. NULL = platform-owned (admin-created / legacy).",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    owner: Mapped[Optional["User"]] = relationship("User", back_populates="apps")
 
     documents: Mapped[List["Document"]] = relationship(
         "Document", back_populates="app", cascade="all, delete-orphan"
@@ -184,6 +235,39 @@ class Message(Base):
     )
 
     app: Mapped["App"] = relationship("App", back_populates="messages")
+
+
+class LlmPreset(Base):
+    """Named, reusable LLM API connection (e.g. "ecom").
+
+    One preset can drive many apps: assigning it to app1/app2/app4 means all
+    three answer through the same key/model, and editing the preset updates
+    every assigned app at once. Owned like apps: admins see all presets,
+    customers only their own.
+    """
+
+    __tablename__ = "llm_presets"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(VARCHAR(100), nullable=False)
+    llm_connection: Mapped[str] = mapped_column(VARCHAR(10), nullable=False, comment="'cloud' (API key) or 'local' (self-hosted URL); mutually exclusive")
+    llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
+    llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    owner_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        comment="Owning SaaS user. NULL = platform-owned (legacy).",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class GlobalSetting(Base):

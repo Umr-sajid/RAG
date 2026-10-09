@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db, get_redis
-from app.models import App, GlobalSetting
+from app.models import App, GlobalSetting, LlmPreset, User
 from app.schemas import (
     AppCreate,
     AppCreateResponse,
@@ -24,6 +24,12 @@ from app.schemas import (
     LLMTestResult,
     WebhookConfigResponse,
     WebhookUpdate,
+)
+from app.security import (
+    ensure_app_access,
+    is_admin,
+    require_admin_user,
+    require_console_user,
 )
 from app.services import caching
 from app.services.generation import list_llm_models, test_llm_connection
@@ -52,8 +58,16 @@ def _enforce_llm_exclusivity(obj):
 
 
 @router.post("", response_model=AppCreateResponse, status_code=status.HTTP_201_CREATED)
-async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
-    """Create a new tenant application and generate a unique API key."""
+async def create_app(
+    payload: AppCreate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Create a new tenant application and generate a unique API key.
+
+    The app is owned by the signed-in account: customers only ever see and
+    manage their own apps; admins see everything.
+    """
     # Check name uniqueness
     stmt = select(App).where(App.name == payload.name)
     existing = (await db.execute(stmt)).scalar_one_or_none()
@@ -65,6 +79,16 @@ async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
 
     api_key = f"rag_sk_{secrets.token_urlsafe(32)}"
     regex_patterns_json = [p.model_dump() for p in payload.regex_boost_patterns]
+
+    preset_id = None
+    if payload.llm_preset_id:
+        preset = (await db.execute(select(LlmPreset).where(LlmPreset.id == payload.llm_preset_id))).scalar_one_or_none()
+        if not preset or (not is_admin(user) and (preset.owner_id is None or str(preset.owner_id) != str(user.id))):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="API preset not found.",
+            )
+        preset_id = preset.id
 
     app = App(
         name=payload.name,
@@ -79,6 +103,8 @@ async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
         max_agent_tool_calls=payload.max_agent_tool_calls,
         regex_boost_patterns=regex_patterns_json,
         cache_enabled=payload.cache_enabled,
+        owner_id=user.id,
+        llm_preset_id=preset_id,
     )
 
     db.add(app)
@@ -90,16 +116,24 @@ async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("", response_model=List[AppResponse])
-async def list_apps(db: AsyncSession = Depends(get_db)):
-    """List all tenant applications."""
+async def list_apps(
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """List tenant applications — every app for admins, owned apps otherwise."""
     stmt = select(App).order_by(App.created_at.desc())
+    if not is_admin(user):
+        stmt = stmt.where(App.owner_id == user.id)
     result = await db.execute(stmt)
     return result.scalars().all()
 
 
 @router.get("/llm-settings", response_model=GlobalLLMSettings)
-async def get_global_llm_settings(db: AsyncSession = Depends(get_db)):
-    """Return the global "same API for all apps" LLM connection settings."""
+async def get_global_llm_settings(
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
+):
+    """Return the global "same API for all apps" LLM connection settings (admin only)."""
     stmt = select(GlobalSetting).where(GlobalSetting.id == True)  # noqa: E712
     row = (await db.execute(stmt)).scalar_one_or_none()
     if not row:
@@ -116,8 +150,9 @@ async def get_global_llm_settings(db: AsyncSession = Depends(get_db)):
 async def update_global_llm_settings(
     payload: GlobalLLMUpdate,
     db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
 ):
-    """Update the global LLM connection. Empty strings clear that field.
+    """Update the global LLM connection (admin only). Empty strings clear that field.
 
     Enforces mutual exclusivity: ``cloud`` clears the Base URL (default
     provider), ``local`` clears the API key.
@@ -172,8 +207,12 @@ async def list_models(payload: LLMModelsRequest):
 
 
 @router.get("/{app_id}", response_model=AppResponse)
-async def get_app(app_id: UUID, db: AsyncSession = Depends(get_db)):
-    """Get app configuration by ID."""
+async def get_app(
+    app_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Get app configuration by ID (admins anywhere; owners on their own apps)."""
     stmt = select(App).where(App.id == app_id)
     app = (await db.execute(stmt)).scalar_one_or_none()
     if not app:
@@ -181,6 +220,7 @@ async def get_app(app_id: UUID, db: AsyncSession = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
     return app
 
 
@@ -189,11 +229,9 @@ async def update_app(
     app_id: UUID,
     payload: AppUpdate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
 ):
-    """Update tenant application configuration (console-level management op).
-
-    Like create/list/delete, updates do not require the tenant's runtime API key.
-    """
+    """Update tenant application configuration (console-level management op)."""
     stmt = select(App).where(App.id == app_id)
     app = (await db.execute(stmt)).scalar_one_or_none()
     if not app:
@@ -201,10 +239,25 @@ async def update_app(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
 
     update_data = payload.model_dump(exclude_unset=True)
     if "system_prompt" in update_data and not (update_data["system_prompt"] or "").strip():
         update_data["system_prompt"] = None
+    # Assigning a preset wins over any per-app custom LLM fields: link the
+    # preset and clear the direct columns so resolution is unambiguous.
+    if "llm_preset_id" in update_data and update_data["llm_preset_id"]:
+        preset = (await db.execute(select(LlmPreset).where(LlmPreset.id == update_data["llm_preset_id"]))).scalar_one_or_none()
+        if not preset or (not is_admin(user) and (preset.owner_id is None or str(preset.owner_id) != str(user.id))):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="API preset not found.",
+            )
+        update_data["llm_preset_id"] = preset.id
+        update_data["llm_base_url"] = None
+        update_data["llm_api_key"] = None
+        update_data["llm_model"] = None
+        update_data["llm_connection"] = None
     for key in ("llm_base_url", "llm_api_key", "llm_model"):
         if key in update_data and not (update_data[key] or "").strip():
             update_data[key] = None
@@ -244,6 +297,7 @@ async def update_app(
 async def delete_app(
     app_id: UUID,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
 ):
     """Delete tenant application and all associated documents, chunks, and logs.
 
@@ -258,6 +312,7 @@ async def delete_app(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
 
     # Full teardown: purge the app's Redis cache + deny-set, then delete the
     # row (documents/chunks/logs cascade via FK).
@@ -273,7 +328,11 @@ async def delete_app(
 
 
 @router.get("/{app_id}/webhook", response_model=WebhookConfigResponse)
-async def get_webhook_config(app_id: UUID, db: AsyncSession = Depends(get_db)):
+async def get_webhook_config(
+    app_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
     """Return this app's webhook config, generating a token on first access."""
     stmt = select(App).where(App.id == app_id)
     app = (await db.execute(stmt)).scalar_one_or_none()
@@ -282,6 +341,7 @@ async def get_webhook_config(app_id: UUID, db: AsyncSession = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
     if not app.webhook_token:
         app.webhook_token = f"rag_wh_{secrets.token_urlsafe(32)}"
         app.webhook_verify_token = secrets.token_urlsafe(16)
@@ -301,6 +361,7 @@ async def update_webhook_config(
     app_id: UUID,
     payload: WebhookUpdate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
 ):
     """Enable/disable this app's webhook and optionally rotate its token(s)."""
     stmt = select(App).where(App.id == app_id)
@@ -310,6 +371,7 @@ async def update_webhook_config(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
     if payload.enabled is not None:
         app.webhook_enabled = payload.enabled
     if payload.regenerate or not app.webhook_token:

@@ -17,12 +17,13 @@ from tenacity import RetryError
 from app.auth import verify_api_key
 from app.config import get_settings
 from app.database import get_db, get_redis
-from app.models import App, GlobalSetting, Message, UsageLog
+from app.models import App, GlobalSetting, LlmPreset, Message, UsageLog
 from app.schemas import QueryRequest, QueryResponse, SourceChunk, UsageInfo
 from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
 from app.services.embedding import embed_query
 from app.services.generation import DEFAULT_SYSTEM_PROMPT, build_context, generate_answer
+from app.services.limits import enforce_query_limits, record_usage
 from app.services.reranking import rerank_chunks, rerank_chunks_local
 from app.services.retrieval import hybrid_search
 from app.utils import count_tokens
@@ -54,8 +55,9 @@ def _looks_like_llm_endpoint(url: Optional[str]) -> bool:
 async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
     """Resolve the effective LLM connection for an app.
 
-    Precedence: per-app override (app.llm_*) -> global "same API for all apps"
-    setting (global_settings singleton) -> environment defaults (None here, so
+    Precedence: assigned preset (app.llm_preset_id) -> per-app override
+    (app.llm_*) -> global "same API for all apps" setting
+    (global_settings singleton) -> environment defaults (None here, so
     the generation service falls back to its own defaults).
 
     ``llm_connection`` makes cloud/local mutually exclusive:
@@ -91,6 +93,17 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
             return {"api_key": api_key, "model": row.llm_model}
         return None
 
+    # An assigned preset is the explicit choice: it wins over the legacy
+    # per-app columns (which are cleared on assignment anyway).
+    if getattr(app, "llm_preset_id", None):
+        try:
+            preset = await db.get(LlmPreset, app.llm_preset_id)
+        except Exception:  # noqa: BLE001
+            preset = None
+        if preset is not None:
+            preset_pick = _pick(preset)
+            if preset_pick:
+                return preset_pick
     pick = _pick(app)
     if pick:
         return pick
@@ -332,6 +345,12 @@ async def run_query(
     start_time = time.perf_counter()
     settings = get_settings()
 
+    # Account gates BEFORE any work: disabled-account kill switch, per-account
+    # rate limiting, and the lifetime token quota. Raises 403/429. Covers the
+    # webhook path too (webhooks call run_query directly). The owning user is
+    # returned for post-answer usage accounting.
+    owner = await enforce_query_limits(db, redis, app)
+
     query_text = request.query.strip()
     effective_mode = request.mode or app.mode or "simple"
     effective_top_k = request.top_k or app.top_k or 15
@@ -408,6 +427,9 @@ async def run_query(
                 meta={"cache_hit": True},
             ))
             await db.commit()
+
+            # Cache hits cost zero tokens, but keep accounting exact anyway.
+            await record_usage(redis, app, owner, 0, 0)
 
             cached_payload["cached"] = True
             return cached_payload
@@ -643,9 +665,9 @@ async def run_query(
     #    caching this question (chat "cache questions" on) AND the app has
     #    caching enabled. Also never cache a refusal, a fallback, or an
     #    "cannot be determined" reply: those aren't worth serving to everyone
-    #    for an hour, and a corrected answer must not be masked by a cached
+    #    for days, and a corrected answer must not be masked by a cached
     #    low-quality one.
-    ttl = settings.DEFAULT_CACHE_TTL
+    ttl = max(settings.DEFAULT_CACHE_TTL, settings.AUTO_CACHE_TTL_SECONDS)
     low_quality = (
         ("couldn't find anything" in answer.lower())
         or ("cannot be determined" in answer.lower())
@@ -671,5 +693,8 @@ async def run_query(
     db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], session_id=request.session_id, meta={"mode": effective_mode}))
     db.add(Message(app_id=app.id, role="bot", content=answer, sources=_sources_json(sources), session_id=request.session_id, meta={"tokens_in": tokens_in, "tokens_out": tokens_out}))
     await db.commit()
+
+    # Feed the real token cost into the account's lifetime quota counter.
+    await record_usage(redis, app, owner, tokens_in, tokens_out)
 
     return response_obj

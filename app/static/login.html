@@ -46,6 +46,11 @@
   button:disabled { opacity: .5; cursor: default; }
   .err { color: #d32f2f; font-size: 13px; margin-top: 14px; min-height: 18px; text-align: center; }
   @media (prefers-color-scheme: dark) { .err { color: #ff6b6b; } }
+  @media (max-width: 380px) {
+    body { padding: 16px; min-height: 100dvh; }
+    .card { padding: 24px 18px; }
+    input, button { font-size: 16px; min-height: 46px; }
+  }
 </style>
 </head>
 <body>

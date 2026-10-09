@@ -8,8 +8,9 @@ from sqlalchemy import cast, case, Date, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import App, UsageLog
+from app.models import App, UsageLog, User
 from app.schemas import DailyStat, StatsResponse
+from app.security import ensure_app_access, require_console_user
 
 router = APIRouter(prefix="/apps", tags=["Monitoring & Analytics"])
 
@@ -19,9 +20,10 @@ async def get_app_stats(
     app_id: UUID,
     days: int = Query(default=30, ge=1, le=365, description="Number of days of stats to aggregate"),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
 ):
     """Return daily aggregated usage metrics for a given tenant app over the specified window."""
-    # Verify app existence
+    # Verify app existence + ownership
     app_stmt = select(App).where(App.id == app_id)
     app = (await db.execute(app_stmt)).scalar_one_or_none()
     if not app:
@@ -29,6 +31,7 @@ async def get_app_stats(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Application with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
 
     cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
 

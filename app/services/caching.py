@@ -1,6 +1,10 @@
 """Redis query response caching service.
 
-Cache keys: ``rag:cache:{app_id}:{sha256(app_id:query_lower)}``.
+Cache keys: ``rag:cache:{app_id}:{sha256(app_id:normalized_query)}`` where the
+query is normalized (trimmed, inner whitespace collapsed, trailing
+``?!.;…`` quotes stripped, lowercased) so "What is X?" and "what is  X" hit
+the same entry. The app_id prefix + per-app deny-sets keep every app's cache
+sandboxed — entries can never leak across apps.
 
 Each cached payload stores the original ``query`` text so the console's cache
 manager can list "what was cached". Per-entry enable/disable is implemented with
@@ -12,6 +16,7 @@ re-enabled later without re-generating.
 import hashlib
 import json
 import logging
+import re
 from typing import Any, Optional
 
 import redis.asyncio as aioredis
@@ -21,10 +26,21 @@ logger = logging.getLogger(__name__)
 _CACHE_PREFIX = "rag:cache:"
 _DISABLED_SET_PREFIX = "rag:cache:disabled:"
 
+_WS_RUN_RE = re.compile(r"\s+")
+_TRAILING_PUNCT_RE = re.compile(r"[?!.;…\"'“”'()\[\]]+$")
+
+
+def normalize_query(query: str) -> str:
+    """Canonical form used for cache keys: trim, collapse whitespace, strip
+    trailing punctuation/quotes, lowercase. Display text keeps the original."""
+    q = _WS_RUN_RE.sub(" ", (query or "").strip())
+    q = _TRAILING_PUNCT_RE.sub("", q).strip()
+    return q.lower()
+
 
 def _make_cache_key(app_id: str, query: str) -> str:
     """Generate SHA-256 hash cache key for given app_id and query."""
-    raw = f"{app_id}:{query.strip().lower()}"
+    raw = f"{app_id}:{normalize_query(query)}"
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     return f"{_CACHE_PREFIX}{app_id}:{digest}"
 
@@ -62,11 +78,19 @@ async def get_cached_response(redis: aioredis.Redis, app_id: str, query: str) ->
 
 
 async def set_cached_response(
-    redis: aioredis.Redis, app_id: str, query: str, response: dict[str, Any], ttl: int = 3600
-) -> None:
-    """Store query response in Redis with specified TTL."""
+    redis: aioredis.Redis, app_id: str, query: str, response: dict[str, Any], ttl: int = 7 * 24 * 3600
+) -> bool:
+    """Store query response in Redis with specified TTL. Returns True if stored.
+
+    Skips the write when an entry for the same normalized question already
+    exists (returns False): re-asking never duplicates/rewrites it, keeps its
+    original TTL, never flips a manually-disabled entry back on, and never
+    clobbers a hand-written custom answer with a generated one.
+    """
     try:
         key = _make_cache_key(app_id, query)
+        if await redis.exists(key):
+            return False
         # Embed the query text so the cache manager can list entries by question.
         payload = dict(response)
         payload["query"] = query.strip()
@@ -74,8 +98,10 @@ async def set_cached_response(
         # Re-enabled entries are served again (drop any stale disabled marker).
         await redis.srem(_disabled_set_key(app_id), _digest_from_key(key))
         logger.info("Cache SET for app_id=%s, ttl=%ds", app_id, ttl)
+        return True
     except Exception as e:
         logger.warning("Redis cache set error: %s", e)
+        return False
 
 
 async def set_custom_response(
@@ -83,7 +109,7 @@ async def set_custom_response(
     app_id: str,
     query: str,
     answer: str,
-    ttl: int = 3600,
+    ttl: int = 90 * 24 * 3600,
 ) -> Optional[str]:
     """Store a hand-written question+answer as a custom cache entry.
 
@@ -130,17 +156,17 @@ async def update_cached_response(
         raw = await redis.get(cache_key)
         if not raw:
             return None
+        payload = json.loads(raw)
         ttl = await redis.ttl(cache_key)
         if ttl is None or ttl <= 0:
-            ttl = 3600
-        payload = json.loads(raw)
+            ttl = 90 * 24 * 3600 if payload.get("custom") else 7 * 24 * 3600
 
         if new_answer is not None:
             payload["answer"] = new_answer.strip()
 
         if new_query is not None:
             new_query = new_query.strip()
-            if new_query.lower() != (payload.get("query") or "").strip().lower():
+            if normalize_query(new_query) != normalize_query(payload.get("query") or ""):
                 # Question changed → different hash key. Move the entry.
                 await redis.delete(cache_key)
                 await redis.srem(_disabled_set_key(app_id), _digest_from_key(cache_key))

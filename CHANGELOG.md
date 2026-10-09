@@ -1,5 +1,108 @@
 # Changelog
 
+## v1.7.1 — Upload overhaul: real progress, no more OOMs, fair CPU (2026-08-22)
+
+### Fixed
+- **Uploads now show REAL byte-level progress.** The console used `fetch()`, which
+  has no upload events — big files sat on a blind "Uploading…" for minutes. It now
+  uses XHR: an aggregate upload card shows live %, MB transferred and MB/s while
+  bytes travel, then hands off to the existing per-file extract→chunk→embed cards.
+- **Oversized uploads rejected instantly instead of after a full transfer.**
+  Starlette buffers whole multipart bodies before validation, so a 300MB file was
+  received completely and only THEN refused with "exceeds 25 MB". Now:
+  - the browser pre-checks each file against `GET /api/upload-limits` and skips
+    oversized picks immediately;
+  - a server middleware answers 413 in milliseconds when Content-Length exceeds
+    the theoretical ceiling — no body is read.
+- **rag-api no longer gets OOM-killed by uploads.** Root cause found on this box:
+  `MemoryMax=1536M` in the systemd unit while the first fastembed ONNX model load
+  alone drives RSS to ~1.39GB — any extra pressure killed the service mid-upload.
+  Cap raised to **3G** (architecture.md budgeted 3–4GB all along).
+- **The server no longer slows to a crawl during uploads.**
+  - A global ingestion **semaphore caps 2 concurrent heavy jobs** (OCR, pdftotext,
+    chunking, embedding); extra files queue visibly instead of stampeding both cores.
+  - poppler (`pdftotext`/`pdfinfo`) and **tesseract now run via `nice -n 10`**, so
+    OCR can't starve the API/prod site. Tesseract is invoked directly with the same
+    `-l eng --psm 6` parameters pytesseract used — output verified byte-identical,
+    and `pdf2image` renders single-threaded per page.
+
+### Changed
+- Per-file size cap is configurable: `UPLOAD_MAX_MB` in `.env` (default still 25);
+  max 20 files per request (guard + documented via `/api/upload-limits`).
+
+### Verified
+- 600MB fake upload → 413 in 8ms (was: minutes of transfer, then rejection).
+- Text PDF + 500KB TXT + image-only scanned PDF uploaded through the live API:
+  extraction/OCR → chunking → embedding → done; query over OCR'd content returns
+  the correct answer. Memory trace: peak ~1.39GB, well under the new cap.
+- Note: this box also runs `oracle-keepalive-mem.service` (stress-ng pinning 3.5GB)
+  and keepalive scripts consuming ~60% CPU permanently — uploads share what's left
+  of the 2 vCPUs. Tuning those is out of scope but directly affects ingest speed.
+
+## v1.7.0 — Multi-tenant SaaS: user accounts, lifetime token quotas, rate limits (2026-08-22)
+
+### New
+- **Multi-user SaaS accounts** (`users` table): the console is no longer a single
+  .env login. `role='admin'` is the platform owner (manages every account and
+  every app); `role='user'` is a customer account that creates and manages ONLY
+  its own apps. Passwords are stored as PBKDF2-SHA256 hashes (390k iterations,
+  stdlib) — no plaintext credentials anywhere.
+- **Admin Users panel** (header "Users" button, admins only): create accounts,
+  reset passwords, set **lifetime token limits** and **rate limits**, enable /
+  disable accounts, and delete accounts (cascade-deletes all their apps;
+  usage history is kept). Guardrails: you can't delete/disable your own
+  account or remove the last active admin.
+- **Lifetime token quota per account**: an optional `token_limit_total` caps
+  tokens_in+tokens_out summed across ALL of the account's apps. Enforced at
+  the top of `/query/{app_id}` and on every webhook message — once reached,
+  calls fail fast with a clear 429 ("Token quota exhausted…") until an admin
+  raises/removes the cap. The live count is an exact Redis counter seeded from
+  PostgreSQL and re-seeded hourly; if Redis is down it falls back to a direct
+  DB aggregate (slower, still correct).
+- **Per-account rate limiting**: requests/minute across an account's apps
+  (`rate_limit_per_min`, default 60) via Redis fixed windows; platform-owned
+  (ownerless) apps are keyed per-app at the default. The webhook's existing
+  60/min abuse cap stays as an extra layer. Sign-in attempts are also rate
+  limited (10/IP/minute).
+- **Disabled-account kill switch**: disabling a user instantly logs them out
+  (sessions validate against the DB on every request), rotates their apps'
+  API keys & webhook tokens so held credentials die immediately, and every
+  owned app answers 403 without touching the AI pipeline.
+- **App ownership**: new `apps.owner_id`. Customers see/manage only their own
+  apps in the console (apps list/create/get/update/delete, files, upload jobs,
+  conversation, stats, cache manager, webhook config); other tenants' apps
+  return 404 (existence is never confirmed). Usage dashboards (/usage page)
+  aggregate only the signed-in customer's own apps; global LLM settings are
+  admin-only and hidden from customer UIs.
+- **Password self-change** (`POST /api/auth/password`) and role-aware
+  `/api/auth/status`.
+
+### Changed
+- Console routers are mounted under `require_console_user` instead of the old
+  single-admin gate; per-route ownership/admin checks live inside each router.
+- `.env` `ADMIN_USERNAME`/`ADMIN_PASSWORD` (+`ADMIN2_*`, `ADMIN_EXTRA_USERS`)
+  remain a **bootstrap/recovery** path: at startup any pair whose username has
+  no row yet is seeded as an admin. Runtime password changes survive restarts.
+  Lost-password recovery: add a NEW pair (e.g. `ADMIN2_*`), restart, sign in,
+  fix accounts in the Users panel.
+- Old session cookies are invalid (tokens now carry uid+role) — everyone signs
+  in again once after deploy.
+
+### Untouched
+- The entire RAG/AI pipeline: retrieval, reranking, generation, caching,
+  memory, webhooks payload handling — zero behavior changes for existing API
+  keys and webhook URLs.
+
+### Verified
+- python -m compileall clean; migrations run idempotently against an existing
+  production-shaped DB (users table created, apps.owner_id added, legacy apps
+  keep working as platform-owned).
+- Quota: account with `token_limit_total=1` → immediate 429 on /query and
+  webhook; unlimited accounts unaffected. Rate limit: 1/min account rejects
+  request #2 within the window. Disabled account → 403 everywhere.
+- Customer A cannot list/open/delete customer B's apps (404); admin sees all.
+- Existing env admin logs in seamlessly (auto-migrated into the users table).
+
 ## v1.5.6 — Per-app defaults for cache & memory (2026-08-20)
 
 ### Added

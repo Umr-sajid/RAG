@@ -61,9 +61,18 @@ async def create_cache_entry(
     """Add a custom (hand-written) question+answer cache entry.
 
     When that exact question is asked with caching read on, this stored answer
-    is served instead of calling the LLM.
+    is served instead of calling the LLM. Hand-written entries persist for
+    months (never silently expire after an hour like auto-cached answers do).
     """
-    key = await caching.set_custom_response(redis, str(app_id), body.query, body.answer)
+    from app.config import get_settings
+
+    key = await caching.set_custom_response(
+        redis,
+        str(app_id),
+        body.query,
+        body.answer,
+        ttl=max(3600, get_settings().CUSTOM_CACHE_TTL_SECONDS),
+    )
     if not key:
         raise HTTPException(status_code=500, detail="Failed to store custom cache entry")
     return {

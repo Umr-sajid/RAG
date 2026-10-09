@@ -2,16 +2,26 @@
 
 from contextlib import asynccontextmanager
 import logging
+import re
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
-from sqlalchemy import text
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from sqlalchemy import select, text
 
-from app.database import close_redis, engine, get_redis
-from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, query, stats, webhooks
-from app.security import require_admin
+from app.config import get_settings
+from app.database import async_session_factory, close_redis, engine, get_redis
+from app.models import User
+from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, llm_presets, query, stats, users, webhooks
+from app.routers.files import MAX_FILES_PER_UPLOAD
+from app.security import (
+    ensure_env_admin_synced,
+    env_admin_pairs,
+    require_console_user,
+    verify_password,
+)
+from app.services.fileparser import MAX_FILE_BYTES
 
 # Configure Logging
 logging.basicConfig(
@@ -71,6 +81,16 @@ async def lifespan(app: FastAPI):
         logger.info("apps.cache_enabled column ready.")
     except Exception as e:
         logger.warning("Could not ensure apps.cache_enabled column: %s", e)
+
+    try:
+        # Trigram index for family/typo substring lookups (idempotent).
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_chunks_content_trgm ON chunks USING GIN (content gin_trgm_ops)"
+            ))
+        logger.info("chunks content trigram index ready.")
+    except Exception as e:
+        logger.warning("Could not ensure chunks trigram index: %s", e)
 
     try:
         # Ensure per-app default chat behavior columns (idempotent for existing
@@ -158,6 +178,35 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure global_settings table: %s", e)
 
     try:
+        # Saved LLM API presets + per-app preset assignment (idempotent).
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS llm_presets (
+                    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    name         VARCHAR(100) NOT NULL,
+                    llm_connection VARCHAR(10) NOT NULL,
+                    llm_base_url VARCHAR(500),
+                    llm_api_key  VARCHAR(255),
+                    llm_model    VARCHAR(200),
+                    owner_id     UUID REFERENCES users(id) ON DELETE CASCADE,
+                    created_at   TIMESTAMPTZ DEFAULT now(),
+                    updated_at   TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS llm_preset_id UUID REFERENCES llm_presets(id) ON DELETE SET NULL"
+            ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_apps_preset_id ON apps(llm_preset_id)"
+            ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_presets_owner_id ON llm_presets(owner_id)"
+            ))
+        logger.info("llm_presets table + apps.llm_preset_id ready.")
+    except Exception as e:
+        logger.warning("Could not ensure llm presets schema: %s", e)
+
+    try:
         # Ensure per-app enabled toggle (idempotent for existing DBs).
         async with engine.begin() as conn:
             await conn.execute(text(
@@ -178,6 +227,73 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure documents.enabled column: %s", e)
 
     try:
+        # SaaS multi-user accounts: users table + app ownership (idempotent).
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    username           VARCHAR(64) UNIQUE NOT NULL,
+                    password_hash      VARCHAR(255) NOT NULL,
+                    role               VARCHAR(10) NOT NULL DEFAULT 'user',
+                    enabled            BOOLEAN DEFAULT true,
+                    token_limit_total  BIGINT,
+                    rate_limit_per_min INTEGER,
+                    created_at         TIMESTAMPTZ DEFAULT now(),
+                    updated_at         TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id) ON DELETE CASCADE"
+            ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_apps_owner_id ON apps(owner_id)"
+            ))
+        logger.info("users table + apps.owner_id ready.")
+    except Exception as e:
+        logger.warning("Could not ensure users/ownership schema: %s", e)
+
+    try:
+        # Seed admin account(s) from .env — ONLY when the username does not
+        # exist yet, so passwords changed from the console survive restarts.
+        # Recovery: add a NEW pair via ADMIN2_USERNAME/ADMIN2_PASSWORD in .env,
+        # restart, sign in as that admin and fix accounts in the Users panel.
+        s = get_settings()
+        pairs = env_admin_pairs()
+        if pairs:
+            async with async_session_factory() as db:
+                for username, password in pairs:
+                    exists = (
+                        await db.execute(
+                            select(User).where(User.username == username)
+                        )
+                    ).scalar_one_or_none()
+                    if exists:
+                        continue
+                    seeded = ensure_env_admin_synced(username, password)
+                    db.add(seeded)
+                    logger.info(
+                        "Seeded admin account '%s' from .env (role=admin).", username
+                    )
+                await db.commit()
+        else:
+            # No .env pair configured — warn loudly if the DB has no active
+            # admin either, so the console can never appear locked out silently.
+            async with async_session_factory() as db:
+                has_admin = (
+                    await db.execute(
+                        select(User.id).where(User.role == "admin", User.enabled.is_(True)).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if not has_admin:
+                    logger.warning(
+                        "No admin account exists and no ADMIN_* credentials are "
+                        "configured in .env — set ADMIN_USERNAME/ADMIN_PASSWORD "
+                        "and restart to create one."
+                    )
+    except Exception as e:
+        logger.warning("Could not seed bootstrap admin: %s", e)
+
+    try:
         redis = await get_redis()
         await redis.ping()
         logger.info("Redis connection pool initialized successfully.")
@@ -195,7 +311,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Centralized Multi-Tenant RAG Microservice",
     description="Multi-Tenant Hybrid RAG + Agentic RAG Microservice optimized for low-resource ARM deployment.",
-    version="1.5.6",
+    version="1.7.1",
     lifespan=lifespan,
     # Disable auto docs so schemas/endpoints are not publicly enumerable.
     docs_url=None,
@@ -212,21 +328,82 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Multipart bodies are buffered by the framework BEFORE the endpoint runs, so
+# without this a doomed 300MB upload would be received in full and only then
+# rejected. Answer 413 as soon as Content-Length exceeds the theoretical
+# ceiling (max files x max size + multipart overhead) — no body is read.
+_UPLOAD_PATH_RE = re.compile(r"^/apps/[^/]+/files/?$")
+_UPLOAD_CEILING_BYTES = int(MAX_FILES_PER_UPLOAD * MAX_FILE_BYTES * 1.1) + (4 * 1024 * 1024)
+
+
+class UploadSizeLimitMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope["type"] == "http"
+            and scope.get("method") == "POST"
+            and _UPLOAD_PATH_RE.match(scope.get("path", ""))
+        ):
+            content_length = 0
+            for key, value in scope.get("headers", []):
+                if key == b"content-length":
+                    try:
+                        content_length = int(value)
+                    except ValueError:
+                        content_length = 0
+                    break
+            if content_length > _UPLOAD_CEILING_BYTES:
+                response = JSONResponse(
+                    {"detail": (
+                        "Upload too large: the total request exceeds this server's "
+                        f"limit ({MAX_FILES_PER_UPLOAD} files x "
+                        f"{get_settings().UPLOAD_MAX_MB} MB). Split the upload."
+                    )},
+                    status_code=413,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(UploadSizeLimitMiddleware)
+
+
+@app.get("/api/upload-limits", dependencies=[Depends(require_console_user)])
+async def upload_limits():
+    """Per-file size cap and per-request file count, so the console can
+    pre-reject oversized selections instantly instead of uploading them first."""
+    return {
+        "max_file_mb": get_settings().UPLOAD_MAX_MB,
+        "max_files_per_upload": MAX_FILES_PER_UPLOAD,
+        "upload_chunk_bytes": 2 * 1024 * 1024,
+    }
+
 # Console auth (login/logout/status) — public so the login page can authenticate.
 app.include_router(auth.router)
 
-# Console / management routers - require a valid admin session cookie.
+# Console / management routers - require a valid console session (any active
+# account). Per-app ownership scoping happens inside each router: customers
+# only reach their own apps; admin-only endpoints gate themselves further.
 # Protected from direct, unauthenticated access so no app/file/log data or
 # generated API keys can be leaked by hitting these endpoints directly.
-app.include_router(apps.router, dependencies=[Depends(require_admin)])
-app.include_router(files.router, dependencies=[Depends(require_admin)])
-app.include_router(conversation.router, dependencies=[Depends(require_admin)])
-app.include_router(stats.router, dependencies=[Depends(require_admin)])
-app.include_router(cache.router, dependencies=[Depends(require_admin)])
-app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
+app.include_router(apps.router, dependencies=[Depends(require_console_user)])
+app.include_router(files.router, dependencies=[Depends(require_console_user)])
+app.include_router(conversation.router, dependencies=[Depends(require_console_user)])
+app.include_router(stats.router, dependencies=[Depends(require_console_user)])
+app.include_router(cache.router, dependencies=[Depends(require_console_user)])
+app.include_router(llm_presets.router, dependencies=[Depends(require_console_user)])
+app.include_router(dashboard.router, dependencies=[Depends(require_console_user)])
+
+# User-account management — every endpoint demands an admin role internally.
+app.include_router(users.router)
 
 # Tenant API - keep per-app X-API-Key auth (no login/session needed).
-# External clients query/ingest through these with their app's key.
+# External clients query/ingest through these with their app's key. Account
+# limits (rate limit / lifetime token quota / disabled kill switch) are
+# enforced inside the query path, covering webhooks too.
 app.include_router(ingest.router)
 app.include_router(query.router)
 
@@ -238,12 +415,6 @@ app.include_router(webhooks.router)
 async def login_page():
     """Standalone, public login page."""
     return FileResponse(_STATIC_DIR / "login.html", media_type="text/html")
-
-
-@app.get("/usage", include_in_schema=False)
-async def usage_page(request: Request):
-    """Token/usage dashboard page (separate from the console shell)."""
-    return FileResponse(_STATIC_DIR / "usage.html", media_type="text/html")
 
 
 @app.get("/ui", include_in_schema=False)

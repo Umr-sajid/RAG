@@ -13,21 +13,23 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import App, Message
+from app.models import App, Message, User
 from app.schemas import ConversationResponse, MessageResponse
+from app.security import ensure_app_access, require_console_user
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/apps", tags=["Conversation"])
 
 
-async def _get_app_or_404(app_id: UUID, db: AsyncSession) -> App:
+async def _get_app_or_404(app_id: UUID, db: AsyncSession, user: User) -> App:
     app = (await db.execute(select(App).where(App.id == app_id))).scalar_one_or_none()
     if not app:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"App with ID '{app_id}' not found.",
         )
+    ensure_app_access(user, app)
     return app
 
 
@@ -42,9 +44,10 @@ async def get_conversation(
         "end-user's thread is returned; otherwise the whole app conversation.",
     ),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
 ):
     """Return this app's own conversation history (newest limited to `limit`)."""
-    app = await _get_app_or_404(app_id, db)
+    app = await _get_app_or_404(app_id, db, user)
     stmt = (
         select(Message)
         .where(Message.app_id == app.id)
@@ -72,9 +75,10 @@ async def clear_conversation(
         "end-user's thread is cleared; otherwise the whole app conversation.",
     ),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
 ):
     """Delete THIS app's conversation history (data stays inside the app)."""
-    await _get_app_or_404(app_id, db)
+    await _get_app_or_404(app_id, db, user)
     stmt = delete(Message).where(Message.app_id == app_id)
     if session is not None:
         stmt = stmt.where(Message.session_id == session)

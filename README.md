@@ -24,6 +24,12 @@ web console for managing apps, files, and token usage.
 
 - **Multi-tenant by design** — each *App* gets its own UUID, API key, settings, files,
   chunks, and chat history. Apps are fully isolated.
+- **Multi-user SaaS accounts** — the platform owner (admin) creates customer
+  accounts from the console's **Users** panel. Customers sign in and manage only
+  their own apps. Per-account **lifetime token quotas** (the API fails with a
+  clear error once an account crosses its cap) and per-account **rate limits**
+  are enforced on `/query` and webhooks; disabling an account kills its access
+  instantly. See the [changelog](CHANGELOG.md) v1.7.0.
 - **Ingest your own data** — upload PDF, DOCX, TXT files (or raw text) → parsed, chunked,
   and embedded automatically with progress tracking.
 - **Semantic retrieval** — pgvector similarity search over your chunks, with a local
@@ -39,7 +45,7 @@ web console for managing apps, files, and token usage.
   evidence before answering.
 - **Admin web console** — login-protected UI to create/manage apps, upload & view files,
   chat against your data, and monitor everything.
-- **Token-usage dashboard** (`/usage`) — per-app and overall token spend, cache rate,
+- **Token-usage dashboard** (Usage modal in the console) — per-app and overall token spend, cache rate,
   latency, and a per-message token breakdown, with filtering by app and granularity.
 - **Modular, tested architecture** — clean separation of concerns (see
   [`architecture.md`](architecture.md)) with async I/O throughout.
@@ -162,7 +168,7 @@ All settings are read from environment variables (or a `.env` file — see
   - **Embed & manage** — upload PDF/DOCX/TXT, monitor ingestion progress, view sources.
   - **Chat** — ask questions against the selected app's data with a source breakdown.
   - **Files** — browse, view, and delete an app's documents.
-- **Usage dashboard** → `http://localhost:8000/usage` (a dedicated page):
+- **Usage dashboard** → Usage button in the console header (instant modal, no page load):
   - Overview cards (requests, input/output/total tokens, cache rate, latency,
     zero-token requests), a token-usage chart over time, spend-per-app, and a
     per-message token breakdown. Filter by app and time granularity.

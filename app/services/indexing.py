@@ -26,6 +26,7 @@ async def index_text(
     source_uri: Optional[str] = None,
     metadata: Optional[dict[str, Any]] = None,
     progress: Any = None,
+    on_document: Any = None,
 ) -> dict:
     """Index raw text into the given app.
 
@@ -35,9 +36,9 @@ async def index_text(
     `progress` is an optional reporter object with an async `set(**fields)`
     method used to publish chunking/embedding progress for background uploads.
 
-    Progress bands (overall pipeline 0-100%): extraction 2-10%, chunking
-    10-35%, embedding 35-90%, saving 90-100%. Each long-running step reports
-    incrementally so large files (GB) show steady movement instead of freezing.
+    `on_document` is an optional async callback receiving the new Document's
+    id right after it is flushed, so cancellable upload jobs can clean up
+    their partial document when the user cancels mid-processing.
     """
 
     async def report(**fields: Any) -> None:
@@ -87,6 +88,11 @@ async def index_text(
     )
     db.add(document)
     await db.flush()
+    if on_document is not None:
+        try:
+            await on_document(document.id)
+        except Exception:  # noqa: BLE001 - bookkeeping must never break indexing
+            pass
 
     await report(status="indexing", stage="chunking", message="Chunking document…", current=0, total=0, progress=10)
 
