@@ -499,3 +499,82 @@ class WebhookReply(BaseModel):
     reply: str
     cached: bool = False
     usage: UsageInfo
+
+
+# Lead capture / Data Saving schemas (per-app visitor data collection)
+LEAD_FIELD_TYPES = ("text", "phone", "email", "product", "appointment_time", "date", "choice", "note")
+
+
+class LeadFieldCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100, description="Field label the bot asks for (e.g. Phone, Product)")
+    field_type: str = Field("text", pattern="^(text|phone|email|product|appointment_time|date|choice|note)$")
+    required: bool = Field(default=True)
+    position: int = Field(default=0, ge=0, le=100)
+    form_entry_id: Optional[str] = Field(None, max_length=50, description="Google Form question ID (entry.<digits>) this field maps to")
+
+
+class LeadFieldUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    field_type: Optional[str] = Field(None, pattern="^(text|phone|email|product|appointment_time|date|choice|note)$")
+    required: Optional[bool] = None
+    position: Optional[int] = Field(None, ge=0, le=100)
+    form_entry_id: Optional[str] = Field(None, max_length=50)
+
+
+class LeadFieldResponse(BaseModel):
+    id: UUID
+    app_id: UUID
+    name: str
+    field_type: str
+    required: bool
+    position: int
+    form_entry_id: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class LeadCaptureConfigResponse(BaseModel):
+    app_id: UUID
+    enabled: bool
+    sheet_url: Optional[str] = None
+    form_url: Optional[str] = None
+    fields: List[LeadFieldResponse] = Field(default_factory=list)
+
+
+class LeadCaptureUpdate(BaseModel):
+    enabled: Optional[bool] = Field(None, description="Master toggle: ON = bot asks for data + writes rows; OFF = everything stops, address box greys out")
+    sheet_url: Optional[str] = Field(None, max_length=1000, description="Pasted Google Sheet link (connection check / header preview); empty clears")
+    form_url: Optional[str] = Field(None, max_length=1000, description="Pasted linked-Google-Form responder link (row writes); empty clears")
+
+
+class LeadTemplateApply(BaseModel):
+    niche: str = Field(..., description="Niche template to apply (replaces existing fields): ecommerce, appointment, real_estate, gym, restaurant, generic")
+
+
+class LeadResponse(BaseModel):
+    id: UUID
+    app_id: UUID
+    session_id: Optional[str] = None
+    status: str
+    data: Dict[str, Any] = Field(default_factory=dict)
+    sheet_row_synced: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class LeadTestRequest(BaseModel):
+    sheet_url: Optional[str] = Field(None, max_length=1000)
+    form_url: Optional[str] = Field(None, max_length=1000)
+    send_test_row: bool = Field(default=False, description="When true and a form is configured, submits one TEST row so the company sees it land in their sheet")
+
+
+class LeadConnectionResult(BaseModel):
+    sheet_reachable: bool = False
+    form_reachable: bool = False
+    test_row_sent: bool = False
+    message: str = ""

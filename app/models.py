@@ -107,6 +107,14 @@ class App(Base):
         nullable=True,
         comment="Owning SaaS user. NULL = platform-owned (admin-created / legacy).",
     )
+    # --- Lead capture / Data Saving (additive; gated by lead_capture_enabled).
+    # When False, the bot never asks for visitor data and nothing is written
+    # anywhere. URLs are console-pasted links: lead_form_url is a Google Form
+    # (linked to the company's Sheet) used for row writes; lead_sheet_url is
+    # the Sheet itself, used for the connection check / header preview.
+    lead_capture_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
+    lead_sheet_url: Mapped[Optional[str]] = mapped_column(VARCHAR(1000), nullable=True)
+    lead_form_url: Mapped[Optional[str]] = mapped_column(VARCHAR(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -127,6 +135,12 @@ class App(Base):
     )
     messages: Mapped[List["Message"]] = relationship(
         "Message", back_populates="app", cascade="all, delete-orphan"
+    )
+    lead_fields: Mapped[List["LeadField"]] = relationship(
+        "LeadField", back_populates="app", cascade="all, delete-orphan"
+    )
+    leads: Mapped[List["Lead"]] = relationship(
+        "Lead", back_populates="app", cascade="all, delete-orphan"
     )
 
 
@@ -287,3 +301,65 @@ class GlobalSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class LeadField(Base):
+    """One required/optional data slot a company wants the bot to collect.
+
+    Defined per app from the console's Data Saving panel (or a niche
+    template). ``field_type`` is one of: text, phone, email, product,
+    appointment_time, date, choice, note. ``form_entry_id`` maps the field to
+    a Google Form question (``entry.<digits>``) so a completed lead can be
+    submitted as a sheet row with zero Google credentials server-side.
+    """
+
+    __tablename__ = "lead_fields"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    app_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(VARCHAR(100), nullable=False)
+    field_type: Mapped[str] = mapped_column(VARCHAR(30), default="text", nullable=False)
+    required: Mapped[bool] = mapped_column(BOOLEAN, default=True)
+    position: Mapped[int] = mapped_column(INTEGER, default=0)
+    form_entry_id: Mapped[Optional[str]] = mapped_column(VARCHAR(50), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    app: Mapped["App"] = relationship("App", back_populates="lead_fields")
+
+
+class Lead(Base):
+    """One visitor's collected data for an app (local audit trail).
+
+    ``status`` is ``partial`` while slots are still missing, ``complete``
+    once every required field holds a valid value. ``sheet_row_synced`` marks
+    whether the row also landed in the company's Google Sheet (via the linked
+    Form); local storage + CSV export always work regardless. At most one
+    submitted row per (app, session): ``sheet_row_synced`` flips exactly once.
+    """
+
+    __tablename__ = "leads"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    app_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[Optional[str]] = mapped_column(VARCHAR(128), nullable=True)
+    status: Mapped[str] = mapped_column(VARCHAR(20), default="partial")
+    data: Mapped[Any] = mapped_column(JSONB, default=dict)
+    sheet_row_synced: Mapped[bool] = mapped_column(BOOLEAN, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    app: Mapped["App"] = relationship("App", back_populates="leads")

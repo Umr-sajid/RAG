@@ -23,6 +23,7 @@ from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
 from app.services.embedding import embed_query
 from app.services.generation import DEFAULT_SYSTEM_PROMPT, build_context, generate_answer
+from app.services import leadcapture
 from app.services.limits import enforce_query_limits, record_usage
 from app.services.reranking import rerank_chunks, rerank_chunks_local
 from app.services.retrieval import hybrid_search
@@ -334,12 +335,11 @@ def _llm_error_response(exc: Exception) -> HTTPException:
     return HTTPException(status_code=status_code, detail=_friendly_llm_error(exc))
 
 
-@router.post("/{app_id}", response_model=QueryResponse)
-async def run_query(
+async def _run_query_impl(
     request: QueryRequest,
-    app: App = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
+    app: App,
+    db: AsyncSession,
+    redis: Redis,
 ):
     """Execute end-to-end RAG query pipeline (Hybrid Search + RRF + Regex Boost + LLM Reranking + Agentic mode + Redis Cache)."""
     start_time = time.perf_counter()
@@ -698,3 +698,34 @@ async def run_query(
     await record_usage(redis, app, owner, tokens_in, tokens_out)
 
     return response_obj
+
+
+@router.post("/{app_id}", response_model=QueryResponse)
+async def run_query(
+    request: QueryRequest,
+    app: App = Depends(verify_api_key),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """Execute end-to-end RAG query pipeline (route entry point).
+
+    Runs the unchanged RAG implementation (:func:`_run_query_impl`) and then
+    applies ONE additive, fail-open step: when the app's Data Saving toggle is
+    ON, a follow-up question (or saved-confirmation) may be appended to the
+    answer text. Toggle OFF or any error ⇒ the RAG result passes through
+    byte-identical. Webhooks call this same entry point, so they inherit the
+    behavior with no changes on their side.
+    """
+    result = await _run_query_impl(request, app, db, redis)
+    try:
+        suffix = await leadcapture.maybe_append_lead_followup(
+            db, app, request.session_id, request.query
+        )
+        if suffix:
+            if isinstance(result, dict):
+                result["answer"] = (result.get("answer") or "") + suffix
+            else:
+                result.answer = (result.answer or "") + suffix
+    except Exception as exc:  # noqa: BLE001 — lead capture must never break answers
+        logger.warning("Lead capture suffix failed open: %s", exc)
+    return result

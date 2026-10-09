@@ -79,6 +79,10 @@ CREATE TABLE IF NOT EXISTS apps (
     llm_connection   VARCHAR(10),
     enabled          BOOLEAN DEFAULT true,
     owner_id         UUID REFERENCES users(id) ON DELETE CASCADE,
+    -- Data Saving / lead capture (bot asks visitors for these; toggle-gated)
+    lead_capture_enabled BOOLEAN DEFAULT false,
+    lead_sheet_url   VARCHAR(1000),
+    lead_form_url    VARCHAR(1000),
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
@@ -190,3 +194,43 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_messages_app_created
     ON messages(app_id, id);
+
+-- ============================================================
+-- Data Saving / lead capture: per-app required fields + collected leads.
+-- lead_fields: one row per slot the company wants the bot to ask for
+--   (field_type: text | phone | email | product | appointment_time |
+--   date | choice | note; form_entry_id maps to a Google Form question
+--   entry.<digits> for sheet-row writes).
+-- leads: one row per visitor session (partial -> complete); data is JSONB
+--   {field_name: value}; sheet_row_synced flips exactly once per session.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS lead_fields (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id         UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    name           VARCHAR(100) NOT NULL,
+    field_type     VARCHAR(30) DEFAULT 'text' NOT NULL,
+    required       BOOLEAN DEFAULT true,
+    position       INT DEFAULT 0,
+    form_entry_id  VARCHAR(50),
+    created_at     TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS leads (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id           UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    session_id       VARCHAR(128),
+    status           VARCHAR(20) DEFAULT 'partial',
+    data             JSONB DEFAULT '{}'::jsonb,
+    sheet_row_synced BOOLEAN DEFAULT false,
+    created_at       TIMESTAMPTZ DEFAULT now(),
+    updated_at       TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_lead_fields_app_position
+    ON lead_fields(app_id, position);
+CREATE INDEX IF NOT EXISTS idx_leads_app_session
+    ON leads(app_id, session_id);
+
+CREATE TRIGGER update_leads_modtime
+    BEFORE UPDATE ON leads
+    FOR EACH ROW EXECUTE FUNCTION update_modified_column();

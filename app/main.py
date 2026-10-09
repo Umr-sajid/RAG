@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from app.config import get_settings
 from app.database import async_session_factory, close_redis, engine, get_redis
 from app.models import User
-from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, llm_presets, query, stats, users, webhooks
+from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, leadcapture, llm_presets, query, stats, users, webhooks
 from app.routers.files import MAX_FILES_PER_UPLOAD
 from app.security import (
     ensure_env_admin_synced,
@@ -253,6 +253,54 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure users/ownership schema: %s", e)
 
     try:
+        # Data Saving / lead capture: per-app toggle + URLs, field specs and
+        # collected leads (idempotent for existing DBs). Additive only — no
+        # existing table or column is altered.
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS lead_capture_enabled BOOLEAN DEFAULT false"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS lead_sheet_url VARCHAR(1000)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS lead_form_url VARCHAR(1000)"
+            ))
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS lead_fields (
+                    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    app_id         UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+                    name           VARCHAR(100) NOT NULL,
+                    field_type     VARCHAR(30) DEFAULT 'text' NOT NULL,
+                    required       BOOLEAN DEFAULT true,
+                    position       INT DEFAULT 0,
+                    form_entry_id  VARCHAR(50),
+                    created_at     TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS leads (
+                    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    app_id           UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+                    session_id       VARCHAR(128),
+                    status           VARCHAR(20) DEFAULT 'partial',
+                    data             JSONB DEFAULT '{}'::jsonb,
+                    sheet_row_synced BOOLEAN DEFAULT false,
+                    created_at       TIMESTAMPTZ DEFAULT now(),
+                    updated_at       TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_lead_fields_app_position ON lead_fields(app_id, position)"
+            ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_leads_app_session ON leads(app_id, session_id)"
+            ))
+        logger.info("lead capture tables + apps lead columns ready.")
+    except Exception as e:
+        logger.warning("Could not ensure lead capture schema: %s", e)
+
+    try:
         # Seed admin account(s) from .env — ONLY when the username does not
         # exist yet, so passwords changed from the console survive restarts.
         # Recovery: add a NEW pair via ADMIN2_USERNAME/ADMIN2_PASSWORD in .env,
@@ -396,6 +444,8 @@ app.include_router(stats.router, dependencies=[Depends(require_console_user)])
 app.include_router(cache.router, dependencies=[Depends(require_console_user)])
 app.include_router(llm_presets.router, dependencies=[Depends(require_console_user)])
 app.include_router(dashboard.router, dependencies=[Depends(require_console_user)])
+# Data Saving / lead capture management (console-only; additive, own module).
+app.include_router(leadcapture.router, dependencies=[Depends(require_console_user)])
 
 # User-account management — every endpoint demands an admin role internally.
 app.include_router(users.router)
