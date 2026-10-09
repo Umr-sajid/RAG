@@ -313,6 +313,14 @@
   /* Confirmations (delete/disable prompts) must always stack ABOVE whatever
      modal opened them — same z-index + earlier DOM put them behind e.g. the
      Users panel. */
+  /* sliding on/off switch (data output modal) */
+  .lswitch { position: relative; display: inline-block; width: 46px; height: 24px; flex: none; }
+  .lswitch input { opacity: 0; width: 0; height: 0; }
+  .lswitch .lslider { position: absolute; inset: 0; background: #3a4150; border-radius: 999px; transition: .2s; cursor: pointer; }
+  .lswitch .lslider:before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .lswitch input:checked + .lslider { background: #22c55e; }
+  .lswitch input:checked + .lslider:before { transform: translateX(22px); }
+  .lswitch input:disabled + .lslider { opacity: .45; cursor: default; }
   #cfScrim { z-index: 80; }
   .modal {
     background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
@@ -953,68 +961,32 @@
       <span class="m-title" id="leadTitle">Data output</span>
       <button class="btn sm" id="leadClose">Close</button>
     </div>
-    <div class="m-body" id="leadBody" style="white-space:normal;display:flex;flex-direction:column;gap:6px">
-      <label>Collect visitor data</label>
+    <div class="m-body" id="leadBody" style="white-space:normal;display:flex;flex-direction:column;gap:10px">
+      <div class="row" style="align-items:center">
+        <label class="lswitch" title="On: the bot asks visitors for the mapped data and saves rows. Off: nothing is asked, nothing is saved."><input type="checkbox" id="leadSwitch"><span class="lslider"></span></label>
+        <span id="leadStatus" style="font-size:13px">Off — nothing is asked or saved.</span>
+      </div>
+      <div class="hint">1 · Paste your Google Sheet (column names in the top row) → <b>Load columns</b>. 2 · Assign each column an AI output. 3 · Paste the linked Form URL for writes → <b>Auto-link</b> → <b>Save</b>.</div>
+      <label>Google Sheet link</label>
       <div class="row">
-        <button class="btn sm grow" id="btnLeadToggle" style="display:none" title="When on, the bot asks visitors for the fields below and saves each completed lead as a sheet row. When off, nothing is asked and nothing is saved.">…</button>
+        <input type="text" id="leadSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" class="grow" style="font-size:11px" disabled>
+        <button class="btn sm" id="btnLeadLoadCols" disabled title="Read the sheet's top row into columns below">Load columns</button>
       </div>
-      <label>Sheet address (ungreyed while collecting)</label>
+      <div id="leadColumnsList"><div class="hint">Load the sheet to see its columns here.</div></div>
+      <label>Linked Google Form link (writes rows — optional)</label>
       <div class="row">
-        <input type="text" id="leadFormUrl" placeholder="Paste linked Google Form URL — rows are written through it" class="grow" style="font-size:11px" disabled>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <input type="text" id="leadSheetUrl" placeholder="Google Sheet URL (optional, for connection check)" class="grow" style="font-size:11px" disabled>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn sm" id="btnLeadSaveUrls" disabled title="Save the pasted links">Save links</button>
-        <button class="btn sm" id="btnLeadTest" disabled title="Check the links are reachable (no data written)">Test</button>
+        <input type="text" id="leadFormUrl" placeholder="https://docs.google.com/forms/d/e/…/viewform" class="grow" style="font-size:11px" disabled>
+        <button class="btn sm" id="btnLeadAutoLink" disabled title="Detect the form's questions and match them to columns">Auto-link</button>
       </div>
       <div class="hint" id="leadHint" style="display:none"></div>
-      <label>Niche template (one click fills the fields)</label>
-      <div class="row">
-        <select id="selLeadNiche" class="grow" disabled>
-          <option value="ecommerce">E-commerce — name, phone, email, product</option>
-          <option value="appointment">Appointment — name, phone, service, day &amp; time</option>
-          <option value="real_estate">Real estate — interest, budget, visit date</option>
-          <option value="gym">Gym — goal, preferred timing</option>
-          <option value="restaurant">Restaurant — guests, reservation time</option>
-          <option value="generic">Generic — name, phone, email, note</option>
-        </select>
-        <button class="btn sm" id="btnLeadTemplate" disabled title="Replace current fields with this template">Apply</button>
-      </div>
-      <label>Required data fields (what the bot asks for)</label>
-      <div id="leadFieldsList"><div class="hint">Select an app to manage its fields.</div></div>
-      <div id="leadAddForm" style="display:none;margin-top:8px">
-        <div class="row">
-          <input type="text" id="leadNewName" placeholder="Field name, e.g. Phone" class="grow" style="font-size:11px">
-          <select id="leadNewType" style="max-width:110px">
-            <option value="text">text</option>
-            <option value="phone">phone</option>
-            <option value="email">email</option>
-            <option value="product">product</option>
-            <option value="appointment_time">appt. time</option>
-            <option value="date">date</option>
-            <option value="choice">choice</option>
-            <option value="note">note</option>
-          </select>
-        </div>
-        <div class="row" style="margin-top:8px">
-          <input type="text" id="leadNewEntry" placeholder="Form entry id, e.g. entry.123456 (optional)" class="grow" style="font-size:11px">
-        </div>
-        <div class="row" style="margin-top:8px">
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="leadNewReq" checked> Required</label>
-          <button class="btn sm" id="btnLeadAddSave">Add</button>
-          <button class="btn sm" id="btnLeadAddCancel">Cancel</button>
-        </div>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn sm grow" id="btnLeadAddField" disabled title="Add a custom field">＋ Add field</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn sm grow" id="btnLeadView" style="display:none" title="Show recently collected leads">View leads</button>
+      <div class="row" style="margin-top:4px">
+        <button class="btn sm primary" id="btnLeadSaveMap" disabled title="Save links + the column mapping">Save</button>
+        <button class="btn sm" id="btnLeadTest" disabled title="Check the links (pass current inputs, nothing saved)">Test</button>
+        <div style="flex:1"></div>
+        <button class="btn sm" id="btnLeadView" style="display:none" title="Show recently collected leads">View leads</button>
         <button class="btn sm" id="btnLeadCsv" style="display:none" title="Download all leads as CSV">CSV</button>
       </div>
-      <div id="leadsList" style="margin-top:8px"></div>
+      <div id="leadsList" style="margin-top:4px"></div>
     </div>
   </div>
 </div>
@@ -1581,8 +1553,8 @@ async function deleteApp(id, name) {
           $("btnCacheUse").style.display = "none";
           $("selMemory").style.display = "none";
           renderWebhook(null);
-          renderLeadConfig(null);
-          $("leadFieldsList").innerHTML = ""; $("leadsList").innerHTML = "";
+          leadCfg = null; leadCols = [];
+          $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
           $("appName").placeholder = "New app name, e.g. gym";
           $("btnRenameApp").style.display = "none";
           localStorage.removeItem("rag_app");
@@ -2624,123 +2596,154 @@ $("btnCopyWebhook").onclick = () => {
   copyText(location.origin + u).then(() => toast("Webhook URL copied", "ok")).catch(() => toast("Copy failed"));
 };
 
-/* ---------------- data saving / lead capture ---------------- */
-let leadCfg = null;
-function renderLeadConfig(cfg) {
-  const tgl = $("btnLeadToggle");
-  if (!state.appId || !cfg) {
-    tgl.style.display = "none";
-    $("btnLeadView").style.display = "none"; $("btnLeadCsv").style.display = "none";
-    return;
-  }
-  leadCfg = cfg;
-  const on = !!cfg.enabled;
-  tgl.style.display = "";
-  tgl.textContent = on ? "Collecting — On" : "Off";
-  tgl.classList.toggle("primary", on);
-  for (const id of ["leadFormUrl", "leadSheetUrl", "btnLeadSaveUrls", "btnLeadTest", "selLeadNiche", "btnLeadTemplate", "btnLeadAddField"]) $(id).disabled = !on;
-  if (document.activeElement !== $("leadFormUrl")) $("leadFormUrl").value = cfg.form_url || "";
-  if (document.activeElement !== $("leadSheetUrl")) $("leadSheetUrl").value = cfg.sheet_url || "";
+/* ---------------- data output (sheet-driven mapping) ---------------- */
+let leadCfg = null;   // saved server config {enabled, sheet_url, form_url, fields[]}
+let leadCols = [];    // working rows [{header, slot, required, entry_id}]
+const LEAD_SLOT_OPTS = [["ignore", "Ignore — skip"], ["name", "Name"], ["phone", "Phone"], ["email", "Email"], ["product", "Product"], ["service", "Service"], ["appointment_time", "Appointment time"], ["date", "Date"], ["quantity", "Quantity"], ["note", "Note"]];
+function applyLeadToggleUI(on) {
+  $("leadSwitch").checked = !!on;
+  $("leadSwitch").disabled = false;
+  $("leadStatus").textContent = on ? "On — bot asks for the mapped data and saves rows." : "Off — nothing is asked or saved.";
+  for (const id of ["leadSheetUrl", "leadFormUrl", "btnLeadLoadCols", "btnLeadAutoLink", "btnLeadSaveMap", "btnLeadTest"]) $(id).disabled = !on;
   $("btnLeadView").style.display = ""; $("btnLeadCsv").style.display = "";
-  renderLeadFields(cfg.fields || []);
-  const hint = $("leadHint");
-  if (on && !(cfg.fields || []).length) { hint.style.display = ""; hint.textContent = "Toggle is on but no fields are defined — apply a niche template or add a field."; }
-  else if (on && !cfg.form_url) { hint.style.display = ""; hint.textContent = "Collecting locally. Paste the linked Google Form URL above to also write sheet rows."; }
-  else hint.style.display = "none";
 }
-function renderLeadFields(fields) {
-  const box = $("leadFieldsList");
-  if (!fields.length) { box.innerHTML = '<div class="hint">No fields yet — apply a niche template or add one.</div>'; return; }
-  box.innerHTML = fields.map(f => `
-    <div class="row" data-lfid="${f.id}" style="margin-top:6px;align-items:center">
-      <span class="grow" style="font-size:12px">${esc(f.name)} <span class="hint" style="display:inline">· ${esc(f.field_type)}${f.required ? " · required" : ""}</span></span>
-      <button class="btn sm" data-act="req" title="Toggle required/optional">${f.required ? "Req ✓" : "Opt"}</button>
-      <button class="btn sm" data-act="del" title="Delete field">✕</button>
-    </div>
-    <div class="row" style="margin-top:4px">
-      <input type="text" class="grow" data-entry-for="${f.id}" value="${esc(f.form_entry_id || "")}" placeholder="Form entry id, e.g. entry.123456" style="font-size:11px">
+function renderLeadCols() {
+  const box = $("leadColumnsList");
+  if (!leadCols.length) { box.innerHTML = '<div class="hint">Load the sheet to see its columns here.</div>'; return; }
+  box.innerHTML = leadCols.map((c, i) => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:8px;margin-top:6px">
+      <div class="row" style="align-items:center">
+        <span class="grow" style="font-size:12px"><b>${esc(c.header)}</b></span>
+        <select data-col="${i}" data-k="slot" style="max-width:150px" title="Which AI output goes into this column">
+          ${LEAD_SLOT_OPTS.map(([v, l]) => `<option value="${v}"${c.slot === v ? " selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <label style="display:flex;align-items:center;gap:4px;font-size:11px" title="Must be collected before the row is saved"><input type="checkbox" data-col="${i}" data-k="req"${c.required ? " checked" : ""}> Req</label>
+      </div>
+      <div class="row" style="margin-top:6px;align-items:center">
+        <input type="text" class="grow" data-col="${i}" data-k="entry" value="${esc(c.entry_id)}" placeholder="form entry id — filled by Auto-link" style="font-size:11px">
+        <span style="font-size:11px" title="Write-link status">${c.entry_id ? "✓ linked" : "• no entry"}</span>
+      </div>
     </div>`).join("");
 }
-async function loadLeadConfig() {
-  if (!state.appId) return renderLeadConfig(null);
-  try {
-    renderLeadConfig(await api("/apps/" + state.appId + "/lead-capture"));
-  } catch (e) { toast("Data Saving: " + e.message); }
+function updateLeadHint() {
+  const hint = $("leadHint");
+  const on = $("leadSwitch").checked;
+  const mapped = leadCols.filter(c => c.slot !== "ignore").length;
+  if (!state.appId) { hint.style.display = "none"; return; }
+  if (on && !mapped) { hint.style.display = ""; hint.textContent = "Toggle is on but no column is mapped — assign an AI output to at least one column and Save."; }
+  else if (on && !$("leadFormUrl").value.trim()) { hint.style.display = ""; hint.textContent = "Saving locally only. Paste the linked Form URL for sheet rows, then Auto-link + Save."; }
+  else hint.style.display = "none";
 }
-$("btnLeadToggle").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const btn = $("btnLeadToggle");
-  btn.disabled = true;
+async function loadLeadConfig() {
+  if (!state.appId) return;
   try {
-    const cfg = await api("/apps/" + state.appId + "/lead-capture", { method: "PUT", body: JSON.stringify({ enabled: !(leadCfg && leadCfg.enabled) }) });
-    renderLeadConfig(cfg);
-    toast("Data Saving " + (cfg.enabled ? "ON — bot will ask for fields" : "OFF"), "ok");
-  } catch (e) { toast(e.message); }
-  btn.disabled = false;
+    const cfg = await api("/apps/" + state.appId + "/lead-capture");
+    leadCfg = cfg;
+    if (document.activeElement !== $("leadSheetUrl")) $("leadSheetUrl").value = cfg.sheet_url || "";
+    if (document.activeElement !== $("leadFormUrl")) $("leadFormUrl").value = cfg.form_url || "";
+    applyLeadToggleUI(!!cfg.enabled);
+    leadCols = (cfg.fields || []).map(f => ({ header: f.name, slot: LEAD_SLOT_OPTS.some(o => o[0] === f.field_type) ? f.field_type : "ignore", required: !!f.required, entry_id: f.form_entry_id || "" }));
+    if (cfg.sheet_url && !leadCols.length) await refreshLeadColumns(true);
+    else renderLeadCols();
+    updateLeadHint();
+  } catch (e) { toast("Data output: " + e.message); }
+}
+function guessLeadSlot(h) {
+  const n = (h || "").toLowerCase();
+  if (/phone|mobile|tel|whatsapp/.test(n)) return "phone";
+  if (/mail/.test(n)) return "email";
+  if (/name/.test(n)) return "name";
+  if (/product|item|order/.test(n)) return "product";
+  if (/service/.test(n)) return "service";
+  if (/time|slot|appointment|booking|reservation|schedule/.test(n)) return "appointment_time";
+  if (/date|day/.test(n)) return "date";
+  if (/qty|quantity|guest|count|person/.test(n)) return "quantity";
+  if (/note|message|comment|remark|detail/.test(n)) return "note";
+  return "ignore";
+}
+async function refreshLeadColumns(silent) {
+  if (!state.appId) return;
+  const url = $("leadSheetUrl").value.trim() || (leadCfg && leadCfg.sheet_url) || "";
+  if (!url) { if (!silent) toast("Paste the Google Sheet link first"); return; }
+  try {
+    const r = await api("/apps/" + state.appId + "/lead-sheet-columns", { method: "POST", body: JSON.stringify({ sheet_url: url }) });
+    if (r.error || !(r.columns || []).length) {
+      if (!silent) toast(r.error || "No columns found", "error");
+      return;
+    }
+    const keep = {};
+    leadCols.forEach(c => { keep[c.header.toLowerCase()] = c; });
+    ((leadCfg && leadCfg.fields) || []).forEach(f => {
+      const k = (f.name || "").toLowerCase();
+      if (k && !keep[k]) keep[k] = { header: f.name, slot: f.field_type, required: !!f.required, entry_id: f.form_entry_id || "" };
+    });
+    leadCols = r.columns.map(h => {
+      const s = keep[h.toLowerCase()];
+      const slot = (s && LEAD_SLOT_OPTS.some(o => o[0] === s.slot)) ? s.slot : guessLeadSlot(h);
+      return { header: h, slot, required: s ? !!s.required : true, entry_id: (s && s.entry_id) || "" };
+    });
+    renderLeadCols(); updateLeadHint();
+    if (!silent) toast(r.columns.length + " columns loaded — assign each an AI output, then Save", "ok");
+  } catch (e) { if (!silent) toast(e.message); }
+}
+$("leadSwitch").onchange = async () => {
+  if (!state.appId) { $("leadSwitch").checked = false; return toast("Select an app first"); }
+  const sw = $("leadSwitch");
+  sw.disabled = true;
+  try {
+    const cfg = await api("/apps/" + state.appId + "/lead-capture", { method: "PUT", body: JSON.stringify({ enabled: sw.checked }) });
+    leadCfg = cfg;
+    applyLeadToggleUI(!!cfg.enabled);
+    updateLeadHint();
+    toast("Data output " + (cfg.enabled ? "ON — bot asks for the mapped data" : "OFF"), "ok");
+  } catch (e) { toast(e.message); sw.checked = !sw.checked; }
+  sw.disabled = false;
 };
-$("btnLeadSaveUrls").onclick = async () => {
+$("btnLeadLoadCols").onclick = () => refreshLeadColumns(false);
+$("leadColumnsList").addEventListener("change", (ev) => {
+  const el = ev.target.closest("[data-col]");
+  if (!el) return;
+  const row = leadCols[+el.dataset.col];
+  if (!row) return;
+  if (el.dataset.k === "slot") row.slot = el.value;
+  else if (el.dataset.k === "req") row.required = el.checked;
+  else if (el.dataset.k === "entry") row.entry_id = el.value.trim();
+  renderLeadCols(); updateLeadHint();
+});
+$("btnLeadAutoLink").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
+  const url = $("leadFormUrl").value.trim() || (leadCfg && leadCfg.form_url) || "";
+  if (!url) return toast("Paste the linked Form URL first");
   try {
-    const cfg = await api("/apps/" + state.appId + "/lead-capture", { method: "PUT", body: JSON.stringify({ form_url: $("leadFormUrl").value.trim(), sheet_url: $("leadSheetUrl").value.trim() }) });
-    renderLeadConfig(cfg);
-    toast("Sheet links saved", "ok");
+    const r = await api("/apps/" + state.appId + "/lead-form-questions", { method: "POST", body: JSON.stringify({ form_url: url }) });
+    let n = 0;
+    leadCols.forEach(c => {
+      const eid = r.suggested && r.suggested[c.header];
+      if (eid && !c.entry_id) { c.entry_id = eid; n++; }
+    });
+    renderLeadCols(); updateLeadHint();
+    toast(n ? n + " column(s) auto-linked to form questions" : (r.error || "No matches — make question titles match the columns, or paste entry ids manually"), n ? "ok" : "error");
+  } catch (e) { toast(e.message); }
+};
+$("btnLeadSaveMap").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  const mappings = leadCols.filter(c => c.slot !== "ignore").map(c => ({ header: c.header, slot: c.slot, required: c.required, form_entry_id: c.entry_id || null }));
+  try {
+    const cfg = await api("/apps/" + state.appId + "/lead-mapping", { method: "PUT", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim(), mappings }) });
+    leadCfg = cfg;
+    applyLeadToggleUI(!!cfg.enabled);
+    leadCols = (cfg.fields || []).map(f => ({ header: f.name, slot: f.field_type, required: !!f.required, entry_id: f.form_entry_id || "" }));
+    renderLeadCols(); updateLeadHint();
+    toast("Saved — " + mappings.length + " mapped column(s)", "ok");
   } catch (e) { toast(e.message); }
 };
 $("btnLeadTest").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
   try {
-    const r = await api("/apps/" + state.appId + "/lead-test", { method: "POST", body: JSON.stringify({}) });
+    const r = await api("/apps/" + state.appId + "/lead-test", { method: "POST", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim() }) });
     toast(r.message || "Checked", (r.sheet_reachable || r.form_reachable) ? "ok" : "error");
   } catch (e) { toast(e.message); }
 };
-$("btnLeadTemplate").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const niche = $("selLeadNiche").value;
-  try {
-    await api("/apps/" + state.appId + "/lead-fields/template", { method: "POST", body: JSON.stringify({ niche }) });
-    await loadLeadConfig();
-    toast("Template applied: " + niche, "ok");
-  } catch (e) { toast(e.message); }
-};
-$("btnLeadAddField").onclick = () => { $("leadAddForm").style.display = ""; };
-$("btnLeadAddCancel").onclick = () => { $("leadAddForm").style.display = "none"; };
-$("btnLeadAddSave").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const name = $("leadNewName").value.trim();
-  if (!name) return toast("Enter a field name");
-  try {
-    await api("/apps/" + state.appId + "/lead-fields", { method: "POST", body: JSON.stringify({ name, field_type: $("leadNewType").value, required: $("leadNewReq").checked, form_entry_id: $("leadNewEntry").value.trim() || null }) });
-    $("leadNewName").value = ""; $("leadNewEntry").value = "";
-    $("leadAddForm").style.display = "none";
-    await loadLeadConfig();
-    toast("Field added", "ok");
-  } catch (e) { toast(e.message); }
-};
-$("leadFieldsList").addEventListener("click", async (ev) => {
-  const btn = ev.target.closest("button[data-act]");
-  if (!btn || !state.appId) return;
-  const row = btn.closest("[data-lfid]");
-  const fid = row && row.dataset.lfid;
-  if (!fid) return;
-  try {
-    if (btn.dataset.act === "del") {
-      await api("/apps/" + state.appId + "/lead-fields/" + fid, { method: "DELETE" });
-      toast("Field deleted", "ok");
-    } else if (btn.dataset.act === "req") {
-      const cur = (leadCfg.fields || []).find(f => f.id === fid);
-      await api("/apps/" + state.appId + "/lead-fields/" + fid, { method: "PUT", body: JSON.stringify({ required: !(cur && cur.required) }) });
-    }
-    await loadLeadConfig();
-  } catch (e) { toast(e.message); }
-});
-$("leadFieldsList").addEventListener("change", async (ev) => {
-  const inp = ev.target.closest("input[data-entry-for]");
-  if (!inp || !state.appId) return;
-  try {
-    await api("/apps/" + state.appId + "/lead-fields/" + inp.dataset.entryFor, { method: "PUT", body: JSON.stringify({ form_entry_id: inp.value.trim() || null }) });
-    toast("Field mapping saved", "ok");
-  } catch (e) { toast(e.message); }
-});
 $("btnLeadView").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
   const box = $("leadsList");

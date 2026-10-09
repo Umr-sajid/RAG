@@ -19,15 +19,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import App, Lead, LeadField, User
 from app.schemas import (
+    FormQuestionsRequest,
+    FormQuestionsResult,
     LeadCaptureConfigResponse,
     LeadCaptureUpdate,
     LeadConnectionResult,
     LeadFieldCreate,
     LeadFieldResponse,
     LeadFieldUpdate,
+    LeadMappingUpdate,
     LeadResponse,
     LeadTemplateApply,
     LeadTestRequest,
+    SheetColumnsRequest,
+    SheetColumnsResult,
 )
 from app.security import ensure_app_access, require_console_user
 from app.services import leadcapture
@@ -294,4 +299,101 @@ async def test_lead_connection(
         form_reachable=bool(check.get("form_reachable")),
         test_row_sent=test_row_sent,
         message=check.get("message", ""),
+    )
+
+
+@router.post("/{app_id}/lead-sheet-columns", response_model=SheetColumnsResult)
+async def get_lead_sheet_columns(
+    app_id: UUID,
+    payload: SheetColumnsRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Read the sheet's top row and return its column headers in order.
+
+    Keyless read of a link-shared sheet; failures return a human-readable
+    ``error`` (sharing off, bad link, empty row 1) instead of raising.
+    """
+    app = await _load_app(db, user, app_id)
+    sheet_url = (payload.sheet_url or "").strip() or getattr(app, "lead_sheet_url", None)
+    res = await leadcapture.fetch_sheet_headers(sheet_url or "")
+    return SheetColumnsResult(
+        columns=res.get("columns", []),
+        error=res.get("error", ""),
+        sheet_url_used=sheet_url,
+    )
+
+
+@router.post("/{app_id}/lead-form-questions", response_model=FormQuestionsResult)
+async def get_lead_form_questions(
+    app_id: UUID,
+    payload: FormQuestionsRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """List the linked Form's questions + auto-matched column → entry ids."""
+    app = await _load_app(db, user, app_id)
+    form_url = (payload.form_url or "").strip() or getattr(app, "lead_form_url", None)
+    res = await leadcapture.fetch_form_questions(form_url or "")
+    questions = res.get("questions", [])
+    suggested: dict = {}
+    if questions:
+        fields = await _ordered_fields(db, app.id)
+        suggested = leadcapture.suggest_mapping(
+            [f.name for f in fields],
+            questions,
+        )
+    return FormQuestionsResult(
+        questions=questions,
+        suggested=suggested,
+        error=res.get("error", ""),
+    )
+
+
+@router.put("/{app_id}/lead-mapping", response_model=LeadCaptureConfigResponse)
+async def update_lead_mapping(
+    app_id: UUID,
+    payload: LeadMappingUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Save the whole sheet→AI-output mapping in one call (n8n-style).
+
+    Replaces every field row: each mapping becomes one slot the bot collects
+    (``name`` = exact sheet header, ``field_type`` = AI-output slot).
+    Unlisted columns are ignored. Empty URL strings clear that link.
+    """
+    app = await _load_app(db, user, app_id)
+    if payload.sheet_url is not None:
+        app.lead_sheet_url = payload.sheet_url.strip() or None
+    if payload.form_url is not None:
+        app.lead_form_url = payload.form_url.strip() or None
+    existing = (
+        await db.execute(select(LeadField).where(LeadField.app_id == app.id))
+    ).scalars().all()
+    for row in existing:
+        await db.delete(row)
+    seen = set()
+    for pos, item in enumerate(payload.mappings[:50]):
+        header = item.header.strip()
+        if not header or header.lower() in seen:
+            continue
+        seen.add(header.lower())
+        db.add(LeadField(
+            app_id=app.id,
+            name=header[:100],
+            field_type=item.slot,
+            required=bool(item.required),
+            position=pos,
+            form_entry_id=(item.form_entry_id or "").strip() or None,
+        ))
+    await db.commit()
+    await db.refresh(app)
+    fields = await _ordered_fields(db, app.id)
+    return LeadCaptureConfigResponse(
+        app_id=app.id,
+        enabled=bool(getattr(app, "lead_capture_enabled", False)),
+        sheet_url=getattr(app, "lead_sheet_url", None),
+        form_url=getattr(app, "lead_form_url", None),
+        fields=[LeadFieldResponse.model_validate(f) for f in fields],
     )

@@ -17,6 +17,8 @@ a public Sheet URL + API key: Google requires OAuth for writes. Reads of the
 public Sheet for the connection check need no key at all.)
 """
 
+import csv
+import io
 import json
 import logging
 import re
@@ -34,6 +36,23 @@ logger = logging.getLogger(__name__)
 LEAD_FIELD_TYPES = frozenset(
     {"text", "phone", "email", "product", "appointment_time", "date", "choice", "note"}
 )
+
+# AI-output slots a sheet column can be mapped to (n8n-style). The bot
+# collects one value per mapped slot conversationally; "Ignore" (handled
+# client-side by omitting the column) means the column is skipped.
+LEAD_SLOTS = ("name", "phone", "email", "product", "service", "appointment_time", "date", "quantity", "note")
+
+LEAD_SLOT_LABELS = {
+    "name": "Name",
+    "phone": "Phone",
+    "email": "Email",
+    "product": "Product",
+    "service": "Service",
+    "appointment_time": "Appointment time",
+    "date": "Date",
+    "quantity": "Quantity",
+    "note": "Note",
+}
 
 # Niche templates: one click in the console prefills the field builder.
 # E-commerce style niches collect a *product*; booking style niches collect
@@ -128,23 +147,35 @@ def form_response_url(form_url: str) -> Optional[str]:
 
 
 def followup_question_for(field_name: str, field_type: str) -> str:
-    """One natural question asking the visitor for a single missing field."""
+    """One natural question asking the visitor for a single missing slot.
+
+    ``field_type`` is the mapped AI-output slot (name/phone/email/product/
+    service/appointment_time/date/quantity/note); legacy field types
+    (text/choice) keep working with generic phrasing.
+    """
     name = (field_name or "details").strip() or "details"
-    if field_type == "phone":
+    slot = (field_type or "").strip()
+    if slot == "phone":
         return "What's the best phone number to reach you?"
-    if field_type == "email":
+    if slot == "email":
         return "And your email address?"
-    if field_type == "product":
-        return f"Which {name.lower()} would you like to go with?"
-    if field_type == "appointment_time":
-        return f"What day and time would you like to book{f' for {name.lower()}' if name.lower() not in ('preferred day & time', 'reservation day & time') else ''}?"
-    if field_type == "date":
-        return f"Which date works best for you{f' ({name})' if name.lower() != 'visit date' else ''}?"
-    if field_type == "choice":
-        return f"Could you please specify: {name}?"
-    if field_type == "note":
+    if slot == "name":
+        return "May I have your name please?"
+    if slot == "product":
+        return "Which product would you like to go with?"
+    if slot == "service":
+        return "Which service would you like?"
+    if slot == "quantity":
+        return "How many would you like?"
+    if slot == "appointment_time":
+        return "What day and time would you like to book?"
+    if slot == "date":
+        return "Which date works best for you?"
+    if slot == "note":
         return "Anything else you'd like to add?"
-    if "name" in name.lower() and field_type == "text":
+    if slot == "choice":
+        return f"Could you please specify: {name}?"
+    if "name" in name.lower() and slot == "text":
         return "May I have your name please?"
     return f"Could you please share your {name.lower()}?"
 
@@ -273,8 +304,147 @@ async def test_sheet_connection(
     return result
 
 
-async def apply_niche_template(
-    db: AsyncSession, app: App, niche: str
+def parse_sheet_header_csv(first_chunk: str, max_columns: int = 50) -> List[str]:
+    """Parse the first CSV line into cleaned header names (pure, testable)."""
+    line = (first_chunk or "").splitlines()
+    if not line:
+        return []
+    try:
+        row = next(csv.reader([line[0]]))
+    except Exception:  # noqa: BLE001
+        return []
+    headers = [c.strip() for c in row if c and c.strip()]
+    return headers[:max_columns]
+
+
+async def fetch_sheet_headers(sheet_url: str) -> Dict[str, Any]:
+    """Read ONLY the top (header) row of the first tab of a shared Sheet.
+
+    Keyless: uses the CSV export endpoint, which works for any sheet shared
+    as "Anyone with the link can view". Streams and keeps just the first
+    line — big sheets cost almost nothing. Returns
+    ``{"columns": [...], "error": ""}``; error is human-readable for the UI.
+    """
+    out: Dict[str, Any] = {"columns": [], "error": ""}
+    sheet_id = extract_sheet_id(sheet_url or "")
+    if not sheet_id:
+        out["error"] = "That doesn't look like a Google Sheet link."
+        return out
+    export_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid=0"
+    try:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            async with client.stream("GET", export_url) as resp:
+                if resp.status_code in (401, 403):
+                    out["error"] = (
+                        "Google refused access — open the sheet's Share settings "
+                        "and set 'Anyone with the link can view', then retry."
+                    )
+                    return out
+                if resp.status_code == 404:
+                    out["error"] = "Sheet not found — check the pasted link."
+                    return out
+                if resp.status_code >= 400:
+                    out["error"] = f"Google returned HTTP {resp.status_code} — check the link and sharing."
+                    return out
+                first = ""
+                async for chunk in resp.aiter_text():
+                    first += chunk
+                    if "\n" in first or len(first) > 65536:
+                        break
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = f"Could not reach Google Sheets: {exc}"
+        return out
+    columns = parse_sheet_header_csv(first)
+    if not columns:
+        out["error"] = "The sheet's top row is empty — put the column names (Name, Phone, …) in row 1."
+        return out
+    out["columns"] = columns
+    return out
+
+
+def parse_form_questions(form_html: str) -> List[Dict[str, str]]:
+    """Best-effort extraction of ``[{entry_id, title}]`` from a Form page (pure).
+
+    Primary signal: ``name="entry.<digits>"`` inputs carrying an aria-label
+    (server-rendered for accessibility). Fallback: ``data-params`` blobs that
+    embed the numeric id next to the question title. Anything unparsed is
+    simply missed — the UI always offers a manual entry-id override.
+    """
+    found: Dict[str, str] = {}
+    html = form_html or ""
+    for m in re.finditer(
+        r'<(?:input|textarea)[^>]*name="entry\.(\d+)"[^>]*aria-label="([^"]+)"',
+        html,
+    ):
+        found.setdefault(m.group(1), m.group(2).strip())
+    for m in re.finditer(
+        r'<(?:input|textarea)[^>]*aria-label="([^"]+)"[^>]*name="entry\.(\d+)"',
+        html,
+    ):
+        found.setdefault(m.group(2), m.group(1).strip())
+    for m in re.finditer(r'%\.\@\.\[(\d+),\s*\[\["((?:[^"\\]|\\.)+)"', html):
+        try:
+            title = bytes(m.group(2), "utf-8").decode("unicode_escape")
+        except Exception:  # noqa: BLE001
+            title = m.group(2)
+        found.setdefault(m.group(1), title.strip())
+    return [{"entry_id": eid, "title": title} for eid, title in found.items()]
+
+
+async def fetch_form_questions(form_url: str) -> Dict[str, Any]:
+    """Fetch a linked Form's questions for auto-linking (read-only, keyless)."""
+    out: Dict[str, Any] = {"questions": [], "error": ""}
+    submit_url = form_response_url(form_url or "")
+    if not submit_url:
+        out["error"] = "That doesn't look like a Google Form responder link (open the Form → Send → copy the link, not the edit link)."
+        return out
+    view_url = submit_url.replace("/formResponse", "/viewform")
+    try:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            resp = await client.get(view_url)
+        if resp.status_code >= 400:
+            out["error"] = f"The form couldn't be opened (HTTP {resp.status_code})."
+            return out
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = f"Could not reach Google Forms: {exc}"
+        return out
+    out["questions"] = parse_form_questions(resp.text)
+    if not out["questions"]:
+        out["error"] = "Opened the form but couldn't detect its questions — map the entry ids manually (open the form, inspect a question: entry.<digits>)."
+    return out
+
+
+def _norm_label(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def suggest_mapping(
+    columns: List[str], questions: List[Dict[str, str]]
+) -> Dict[str, str]:
+    """Auto-link sheet columns → Form entry ids by title (pure, testable).
+
+    Exact normalized match wins; otherwise a contains-match either way.
+    Returns ``{column_header: entry_id}`` for confident matches only.
+    """
+    suggestions: Dict[str, str] = {}
+    normed = [(q["entry_id"], _norm_label(q.get("title", ""))) for q in questions]
+    for col in columns:
+        ncol = _norm_label(col)
+        if not ncol:
+            continue
+        exact = [eid for eid, nq in normed if nq and nq == ncol]
+        if len(exact) == 1:
+            suggestions[col] = exact[0]
+            continue
+        if exact:
+            continue  # ambiguous — let the human decide
+        contains = [eid for eid, nq in normed if nq and (ncol in nq or nq in ncol)]
+        if len(contains) == 1:
+            suggestions[col] = contains[0]
+    return suggestions
+
+
+async def apply_niche_template(    db: AsyncSession, app: App, niche: str
 ) -> List[LeadField]:
     """Replace an app's fields with a niche template. Raises ValueError if unknown."""
     if niche not in NICHE_TEMPLATES:
@@ -377,7 +547,8 @@ async def maybe_append_lead_followup(
             lead.status = "complete"
             suffix_name = next(
                 (data[f.name] for f in fields
-                 if f.field_type == "text" and "name" in f.name.lower() and data.get(f.name)),
+                 if (f.field_type == "name" or (f.field_type == "text" and "name" in f.name.lower()))
+                 and data.get(f.name)),
                 "",
             )
             saved_bit = f"Thanks {suffix_name}! " if suffix_name else "Thanks! "

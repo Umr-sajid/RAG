@@ -119,3 +119,66 @@ def test_merge_slot_validates_types():
     assert data["Phone"] == "03001234567"
     leadcapture._merge_slot("Product", "product", "  black hoodie  ", data)
     assert data["Product"] == "black hoodie"
+
+
+def test_slot_followup_phrasing():
+    assert "name" in leadcapture.followup_question_for("Customer", "name").lower()
+    assert "service" in leadcapture.followup_question_for("Service", "service").lower()
+    assert "how many" in leadcapture.followup_question_for("Qty", "quantity").lower()
+    # legacy types still phrased, never empty
+    assert leadcapture.followup_question_for("Service", "choice")
+    assert leadcapture.followup_question_for("Anything", "text")
+
+
+def test_parse_sheet_header_csv():
+    assert leadcapture.parse_sheet_header_csv("Name,Phone,Email\nAli,0300,x@y.com\n") == ["Name", "Phone", "Email"]
+    assert leadcapture.parse_sheet_header_csv('"Full Name","Phone Number"\n') == ["Full Name", "Phone Number"]
+    assert leadcapture.parse_sheet_header_csv("Name,,\n") == ["Name"]  # empties dropped
+    assert leadcapture.parse_sheet_header_csv("") == []
+    assert len(leadcapture.parse_sheet_header_csv(",".join(f"C{i}" for i in range(100)))) == 50  # capped
+
+
+def test_parse_form_questions():
+    html = (
+        '<input type="text" name="entry.111" aria-label="Your Name">'
+        '<textarea name="entry.222" aria-label="Phone number"></textarea>'
+        '<input type="text" name="entry.333">'
+    )
+    qs = leadcapture.parse_form_questions(html)
+    by_id = {q["entry_id"]: q["title"] for q in qs}
+    assert by_id["111"] == "Your Name"
+    assert by_id["222"] == "Phone number"
+    assert "333" not in by_id  # no label, no title
+    assert leadcapture.parse_form_questions("") == []
+
+
+def test_suggest_mapping():
+    cols = ["Name", "Phone Number", "Email", "Product", "Notes"]
+    qs = [
+        {"entry_id": "1", "title": "Name"},
+        {"entry_id": "2", "title": "Phone"},
+        {"entry_id": "3", "title": "Email address"},
+        {"entry_id": "4", "title": "Which product?"},
+        {"entry_id": "5", "title": "Unrelated question"},
+    ]
+    s = leadcapture.suggest_mapping(cols, qs)
+    assert s["Name"] == "1"
+    assert s["Phone Number"] == "2"  # contains-match
+    assert s["Email"] == "3"
+    assert s["Product"] == "4"
+    assert "Notes" not in s
+    # ambiguous duplicates are skipped, not guessed
+    amb = leadcapture.suggest_mapping(["Phone"], [
+        {"entry_id": "1", "title": "Phone"}, {"entry_id": "2", "title": "Phone"},
+    ])
+    assert amb == {}
+
+
+def test_fetch_sheet_headers_bad_link():
+    res = run(leadcapture.fetch_sheet_headers("not a sheet link"))
+    assert res["columns"] == [] and "Sheet link" in res["error"]
+
+
+def test_fetch_form_questions_bad_link():
+    res = run(leadcapture.fetch_form_questions("https://example.com/nope"))
+    assert res["questions"] == [] and "Form" in res["error"]

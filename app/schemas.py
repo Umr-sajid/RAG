@@ -578,3 +578,43 @@ class LeadConnectionResult(BaseModel):
     form_reachable: bool = False
     test_row_sent: bool = False
     message: str = ""
+
+
+# Sheet-driven mapping schemas (n8n-style: columns come from the sheet's
+# top row; each column is assigned one AI-output slot).
+class SheetColumnsRequest(BaseModel):
+    sheet_url: Optional[str] = Field(None, max_length=1000, description="Google Sheet link; omitted = use the app's saved link")
+
+
+class SheetColumnsResult(BaseModel):
+    columns: List[str] = Field(default_factory=list, description="Header names from the sheet's top row, in order")
+    error: str = ""
+    sheet_url_used: Optional[str] = None
+
+
+class FormQuestionsRequest(BaseModel):
+    form_url: Optional[str] = Field(None, max_length=1000, description="Linked Google Form responder link; omitted = use the app's saved link")
+
+
+class FormQuestionItem(BaseModel):
+    entry_id: str
+    title: str
+
+
+class FormQuestionsResult(BaseModel):
+    questions: List[FormQuestionItem] = Field(default_factory=list)
+    suggested: Dict[str, str] = Field(default_factory=dict, description="Auto-matched {sheet column header: form entry id}")
+    error: str = ""
+
+
+class LeadMappingItem(BaseModel):
+    header: str = Field(..., min_length=1, max_length=100, description="Exact sheet column header this row maps")
+    slot: str = Field(..., pattern="^(name|phone|email|product|service|appointment_time|date|quantity|note)$", description="AI output the bot collects for this column")
+    required: bool = Field(default=True)
+    form_entry_id: Optional[str] = Field(None, max_length=50, description="Form entry id for writes; auto-linked when possible")
+
+
+class LeadMappingUpdate(BaseModel):
+    sheet_url: Optional[str] = Field(None, max_length=1000)
+    form_url: Optional[str] = Field(None, max_length=1000)
+    mappings: List[LeadMappingItem] = Field(default_factory=list, description="One item per mapped column; unlisted columns are ignored")
