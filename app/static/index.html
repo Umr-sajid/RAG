@@ -982,6 +982,7 @@
       <div class="row" style="margin-top:4px">
         <button class="btn sm primary" id="btnLeadSaveMap" disabled title="Save links + the column mapping">Save</button>
         <button class="btn sm" id="btnLeadTest" disabled title="Check the links (pass current inputs, nothing saved)">Test</button>
+        <span id="leadUrlSaved" style="font-size:11px"></span>
         <div style="flex:1"></div>
         <button class="btn sm" id="btnLeadView" style="display:none" title="Show recently collected leads">View leads</button>
         <button class="btn sm" id="btnLeadCsv" style="display:none" title="Download all leads as CSV">CSV</button>
@@ -2727,8 +2728,32 @@ $("btnLeadAutoLink").onclick = async () => {
     toast(n ? n + " column(s) auto-linked to form questions" : (r.error || "No matches — make question titles match the columns, or paste entry ids manually"), n ? "ok" : "error");
   } catch (e) { toast(e.message); }
 };
+let leadUrlTimer = null;
+function markLeadUrlsSaved(ok) {
+  $("leadUrlSaved").textContent = ok ? "Saved ✓" : "";
+  if (ok) setTimeout(() => { $("leadUrlSaved").textContent = ""; }, 2500);
+}
+async function saveLeadUrlsNow() {
+  if (!state.appId) return;
+  try {
+    const cfg = await api("/apps/" + state.appId + "/lead-capture", { method: "PUT", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim() }) });
+    if (leadCfg) { leadCfg.sheet_url = cfg.sheet_url; leadCfg.form_url = cfg.form_url; }
+    markLeadUrlsSaved(true);
+  } catch (e) { toast(e.message); }
+}
+function queueLeadUrlSave() {
+  if (leadUrlTimer) clearTimeout(leadUrlTimer);
+  leadUrlTimer = setTimeout(() => { leadUrlTimer = null; saveLeadUrlsNow(); }, 800);
+}
+function flushLeadUrlSave() {
+  if (leadUrlTimer) { clearTimeout(leadUrlTimer); leadUrlTimer = null; saveLeadUrlsNow(); }
+}
+$("leadSheetUrl").addEventListener("input", queueLeadUrlSave);
+$("leadFormUrl").addEventListener("input", queueLeadUrlSave);
 $("btnLeadSaveMap").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
+  flushLeadUrlSave();
+  if (!leadCols.length) { toast("Links saved. Load the sheet columns to build the mapping.", "ok"); return; }
   const mappings = leadCols.filter(c => c.slot !== "ignore").map(c => ({ header: c.header, slot: c.slot, required: c.required, form_entry_id: c.entry_id || null }));
   try {
     const cfg = await api("/apps/" + state.appId + "/lead-mapping", { method: "PUT", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim(), mappings }) });
@@ -2847,8 +2872,8 @@ function openLeadModal() {
   loadLeadConfig();
 }
 $("btnLead").onclick = openLeadModal;
-$("leadClose").onclick = () => $("leadScrim").classList.remove("open");
-$("leadScrim").addEventListener("click", (e) => { if (e.target === $("leadScrim")) $("leadScrim").classList.remove("open"); });
+$("leadClose").onclick = () => { flushLeadUrlSave(); $("leadScrim").classList.remove("open"); };
+$("leadScrim").addEventListener("click", (e) => { if (e.target === $("leadScrim")) { flushLeadUrlSave(); $("leadScrim").classList.remove("open"); } });
 
 /* ---------------- cache manager modal ---------------- */
 function fmtTtl(sec) {
