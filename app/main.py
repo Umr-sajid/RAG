@@ -296,6 +296,12 @@ async def lifespan(app: FastAPI):
             await conn.execute(text(
                 "CREATE INDEX IF NOT EXISTS idx_leads_app_session ON leads(app_id, session_id)"
             ))
+            await conn.execute(text(
+                "ALTER TABLE leads ADD COLUMN IF NOT EXISTS pending_slot VARCHAR(100)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE leads ADD COLUMN IF NOT EXISTS submit_count INT DEFAULT 0"
+            ))
         logger.info("lead capture tables + apps lead columns ready.")
     except Exception as e:
         logger.warning("Could not ensure lead capture schema: %s", e)

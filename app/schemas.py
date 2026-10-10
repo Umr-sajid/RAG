@@ -560,6 +560,7 @@ class LeadResponse(BaseModel):
     status: str
     data: Dict[str, Any] = Field(default_factory=dict)
     sheet_row_synced: bool
+    submit_count: int = 0
     created_at: datetime
     updated_at: datetime
 

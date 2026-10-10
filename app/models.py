@@ -355,6 +355,11 @@ class Lead(Base):
     status: Mapped[str] = mapped_column(VARCHAR(20), default="partial")
     data: Mapped[Any] = mapped_column(JSONB, default=dict)
     sheet_row_synced: Mapped[bool] = mapped_column(BOOLEAN, default=False)
+    # Slot the bot just asked for (sheet header). A short direct reply is
+    # assigned to it with zero LLM calls; NULL = nothing pending.
+    pending_slot: Mapped[Optional[str]] = mapped_column(VARCHAR(100), nullable=True)
+    # Successful sheet submits for this lead (cap: initial + 1 correction).
+    submit_count: Mapped[int] = mapped_column(INTEGER, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

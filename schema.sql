@@ -222,6 +222,8 @@ CREATE TABLE IF NOT EXISTS leads (
     status           VARCHAR(20) DEFAULT 'partial',
     data             JSONB DEFAULT '{}'::jsonb,
     sheet_row_synced BOOLEAN DEFAULT false,
+    pending_slot     VARCHAR(100),
+    submit_count     INT DEFAULT 0,
     created_at       TIMESTAMPTZ DEFAULT now(),
     updated_at       TIMESTAMPTZ DEFAULT now()
 );

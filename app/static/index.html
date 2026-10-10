@@ -2642,9 +2642,11 @@ async function loadLeadConfig() {
     if (document.activeElement !== $("leadSheetUrl")) $("leadSheetUrl").value = cfg.sheet_url || "";
     if (document.activeElement !== $("leadFormUrl")) $("leadFormUrl").value = cfg.form_url || "";
     applyLeadToggleUI(!!cfg.enabled);
-    leadCols = (cfg.fields || []).map(f => ({ header: f.name, slot: LEAD_SLOT_OPTS.some(o => o[0] === f.field_type) ? f.field_type : "ignore", required: !!f.required, entry_id: f.form_entry_id || "" }));
-    if (cfg.sheet_url && !leadCols.length) await refreshLeadColumns(true);
-    else renderLeadCols();
+    // Columns come ONLY from the loaded sheet — never premade. If a sheet is
+    // linked, (re)load its top row and merge the saved mapping onto it.
+    leadCols = [];
+    if (cfg.sheet_url) await refreshLeadColumns(true);
+    else { renderLeadCols(); }
     updateLeadHint();
   } catch (e) { toast("Data output: " + e.message); }
 }

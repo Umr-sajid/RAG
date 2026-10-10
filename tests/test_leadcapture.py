@@ -182,3 +182,91 @@ def test_fetch_sheet_headers_bad_link():
 def test_fetch_form_questions_bad_link():
     res = run(leadcapture.fetch_form_questions("https://example.com/nope"))
     assert res["questions"] == [] and "Form" in res["error"]
+
+
+def test_greeting_like():
+    assert leadcapture._is_greeting_like("thanks!")
+    assert leadcapture._is_greeting_like("  OK  ")
+    assert leadcapture._is_greeting_like("hello")
+    assert not leadcapture._is_greeting_like("Thanks, anything else?")
+    assert not leadcapture._is_greeting_like("03001234567")
+    assert not leadcapture._is_greeting_like("")
+
+
+def test_clean_direct_answer():
+    assert leadcapture._clean_direct_answer("My name is Ahmed Raza", "name") == "Ahmed Raza"
+    assert leadcapture._clean_direct_answer("hello, I am Sara", "name") == "Sara"
+    assert leadcapture._clean_direct_answer("Ali 03001234567", "name") == "Ali"
+    assert leadcapture._clean_direct_answer("I want the red handbag", "product") == "the red handbag"
+    assert leadcapture._clean_direct_answer("red handbag", "product") == "red handbag"
+    assert leadcapture._clean_direct_answer("thanks!", "name") == ""
+    assert leadcapture._clean_direct_answer("hello", "phone") == ""
+
+
+def test_assign_slots_free_path_uses_no_llm(monkeypatch):
+    def boom(**kwargs):
+        raise AssertionError("LLM must not be called on a simple answer")
+
+    monkeypatch.setattr(leadcapture, "generate_answer", boom)
+
+    class F:
+        def __init__(self, name, field_type):
+            self.name = name
+            self.field_type = field_type
+
+    by = {"Customer": F("Customer", "name"), "Mobile": F("Mobile", "phone")}
+    specs = [{"name": "Customer", "field_type": "name"}, {"name": "Mobile", "field_type": "phone"}]
+    # pending name, simple reply -> direct assign, no LLM
+    got = run(leadcapture._assign_slots("My name is Ahmed", specs, by, "Customer"))
+    assert got == {"Customer": "Ahmed"}
+    # pending phone, plain number -> direct assign, no LLM
+    got = run(leadcapture._assign_slots("03001234567", specs, by, "Mobile"))
+    assert got == {"Mobile": "03001234567"}
+
+
+def test_assign_slots_complex_falls_back_to_llm(monkeypatch):
+    async def fake_generate_answer(**kwargs):
+        return {"answer": '{"Order": "blue shirt"}', "tokens_in": 1, "tokens_out": 1}
+
+    monkeypatch.setattr(leadcapture, "generate_answer", fake_generate_answer)
+
+    class F:
+        def __init__(self, name, field_type):
+            self.name = name
+            self.field_type = field_type
+
+    by = {"Order": F("Order", "product")}
+    specs = [{"name": "Order", "field_type": "product"}]
+    # multi-value looking message with a foreign phone -> LLM path
+    got = run(leadcapture._assign_slots(
+        "red handbag, and my number is 03001234567", specs, by, "Order"))
+    assert got == {"Order": "blue shirt"}
+
+
+def _mkfields():
+    class F:
+        def __init__(self, name, field_type, required=True):
+            self.name = name
+            self.field_type = field_type
+            self.required = required
+    return [F("Name", "name"), F("Phone", "phone"), F("Product", "product")]
+
+
+def test_correction_framing_detected():
+    assert leadcapture._CORRECTION_RE.search("actually make it blue")
+    assert leadcapture._CORRECTION_RE.search("change my number instead")
+    assert not leadcapture._CORRECTION_RE.search("thanks a lot!")
+    assert not leadcapture._CORRECTION_RE.search("03001234567")
+
+
+def test_match_correction_slot():
+    fields = _mkfields()
+    assert leadcapture._match_correction_slot("the product", fields).name == "Product"
+    assert leadcapture._match_correction_slot("my number please", fields).name == "Phone"
+    assert leadcapture._match_correction_slot("update email", fields) is None  # no email column
+    assert leadcapture._match_correction_slot("blah blah xyz", fields) is None
+
+
+def test_clarification_question():
+    q = leadcapture._clarification_question(_mkfields())
+    assert "Name" in q and "Phone" in q and "Product" in q

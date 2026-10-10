@@ -28,7 +28,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import App, Lead, LeadField
+from app.models import App, Lead, LeadField, Message
 from app.services.generation import generate_answer
 
 logger = logging.getLogger(__name__)
@@ -192,31 +192,57 @@ def _regex_fast_path(text: str) -> Dict[str, str]:
     return found
 
 
-async def extract_slots(visitor_text: str, fields: List[Dict[str, Any]]) -> Dict[str, str]:
+async def extract_slots(
+    visitor_text: str,
+    fields: List[Dict[str, Any]],
+    known: Optional[Dict[str, str]] = None,
+    recent: Optional[List[str]] = None,
+) -> Dict[str, str]:
     """Pull ``{field_name: value}`` pairs out of one visitor message.
 
     Regex fast-path first (phone/email), then a single small LLM call for the
-    rest (names, products, times…). Fail-open: ANY failure returns whatever
-    the fast path found (possibly ``{}``) — never raises.
+    rest (names, products, times…). ``known`` (already-stored values) is shown
+    to the model so it can resolve pronouns ("make it blue" with known
+    Product=red → Product=blue bag) and spot corrections. Fail-open: ANY
+    failure returns whatever the fast path found (possibly ``{}``).
+    Keys are always real field names.
     """
-    found = _regex_fast_path(visitor_text)
+    found: Dict[str, str] = {}
+    fast = _regex_fast_path(visitor_text)
+    for f in fields:
+        slot_hit = fast.get((f.get("field_type") or ""))
+        if slot_hit and f["name"] not in found:
+            found[f["name"]] = slot_hit
     remaining = [f for f in fields if f["name"] not in found]
     if not remaining or not (visitor_text or "").strip():
         return found
     spec = "\n".join(
         f"- {f['name']} ({f.get('field_type', 'text')})" for f in remaining
     )
+    known_lines = "\n".join(
+        f"- {k}: {v}" for k, v in (known or {}).items() if (v or "").strip()
+    )
+    context = f"FIELDS:\n{spec}"
+    if known_lines:
+        context += f"\nALREADY KNOWN (do not repeat these unless the message changes them):\n{known_lines}"
+    recent_lines = [r.strip() for r in (recent or []) if (r or "").strip()][:3]
+    if recent_lines:
+        context += "\nRECENT VISITOR MESSAGES (to resolve it/that/this):\n" + "\n".join(
+            f"- {r[:200]}" for r in recent_lines
+        )
     system = (
         "You extract structured slot values from ONE visitor chat message for "
         "lead capture. Reply with ONLY a JSON object mapping the exact field "
-        "names below to the values stated in the message. Omit fields the "
+        "names below to the values stated in the message. Resolve pronouns "
+        "(it/that/this) to the most plausible field; if the message corrects "
+        "or replaces a known value, include the NEW value. Omit fields the "
         "message does not mention. Empty string values are forbidden — omit "
         "instead. No explanations, no markdown, JSON only."
     )
     try:
         res = await generate_answer(
             query=visitor_text,
-            context=f"FIELDS:\n{spec}",
+            context=context,
             max_tokens=200,
             app_name="lead-capture",
             timeout=20.0,
@@ -471,6 +497,67 @@ async def apply_niche_template(    db: AsyncSession, app: App, niche: str
     return rows
 
 
+_CORRECTION_RE = re.compile(
+    r"\b(change|update|correction|correct|actually|instead|rather|switch|"
+    r"make it|new one|wrong|mistake|sorry|i meant|not that|meant)\b",
+    re.IGNORECASE,
+)
+
+_SLOT_WORDS = {
+    "name": ["name"],
+    "phone": ["phone", "mobile", "number", "tel", "contact", "whatsapp"],
+    "email": ["email", "e-mail", "mail"],
+    "product": ["product", "item", "order", "buy", "purchase"],
+    "service": ["service"],
+    "appointment_time": ["time", "slot", "appointment", "booking", "reservation", "schedule", "timing"],
+    "date": ["date", "day"],
+    "quantity": ["quantity", "qty", "many", "much", "guest", "count"],
+    "note": ["note", "message", "comment", "remark", "detail"],
+}
+
+
+def _match_correction_slot(text: str, fields: List[Any]) -> Optional[Any]:
+    """Free keyword match of a clarification reply onto a mapped field (pure).
+
+    Header substring wins ("product" → the Product column); otherwise slot
+    keywords ("my number" → the phone column). Returns the field or None.
+    """
+    t = (text or "").lower()
+    for f in fields:
+        header = (f.name or "").strip()
+        if len(header) >= 3 and header.lower() in t:
+            return f
+    for f in fields:
+        words = _SLOT_WORDS.get((f.field_type or "").lower(), [])
+        if any(w in t for w in words):
+            return f
+    return None
+
+
+def _clarification_question(fields: List[Any]) -> str:
+    """Deterministic fallback when a correction can't be auto-mapped (free)."""
+    names = [f.name for f in fields if f.required][:6] or [f.name for f in fields][:6]
+    return "Sure — which detail should I update: " + ", ".join(names) + "?"
+
+
+def _match_field(by_name: Dict[str, Any], key: str) -> Optional[Any]:
+    """Find the mapped field for an extracted key (exact, then case-insensitive).
+
+    Small LLMs often lowercase JSON keys ("product" vs the "Product" header);
+    without this the value is silently dropped and change-detection misses.
+    """
+    if not key:
+        return None
+    field = by_name.get(key)
+    if field is not None:
+        return field
+    lowered = key.strip().lower()
+    for name, field in by_name.items():
+        if name.strip().lower() == lowered:
+            return field
+    return None
+
+
 def _merge_slot(
     field_name: str, field_type: str, value: str, data: Dict[str, str]
 ) -> None:
@@ -485,6 +572,109 @@ def _merge_slot(
     data[field_name] = value
 
 
+_GREETING_LIKE_RE = re.compile(
+    r"^(hi+|hii+|hello+|hey+|yo|salam|salaam|aoa|thanks?|thank\s*you|thx|"
+    r"shukriya|ok|okay|great|good|nice|bye|goodbye|yes|yeah|yep|sure|no|nah)\W*$",
+    re.IGNORECASE,
+)
+
+
+def _is_greeting_like(text: str) -> bool:
+    """True for pure smalltalk (thanks/ok/hi/bye…) — never a data answer."""
+    return bool((text or "").strip()) and bool(_GREETING_LIKE_RE.match((text or "").strip()))
+
+
+def _is_simple_answer(text: str, pending_slot: str, fast: Dict[str, str]) -> bool:
+    """True when the reply is most likely a direct answer to the asked slot.
+
+    Short, no question marks — and no phone/email belonging to a DIFFERENT
+    slot (that signals a multi-value message, which needs the LLM path).
+    Purely local: zero tokens.
+    """
+    t = (text or "").strip()
+    if not t or len(t) > 300 or "?" in t:
+        return False
+    if len(t.split()) > 30:
+        return False
+    if _is_greeting_like(t):
+        return False
+    foreign = [s for s in ("phone", "email") if s in fast and s != (pending_slot or "")]
+    if foreign:
+        return False
+    return True
+
+
+def _clean_direct_answer(text: str, slot: str) -> str:
+    """Strip conversational wrappers so a direct answer is storable as-is.
+
+    "My name is Ahmed" → "Ahmed"; "I want the red handbag" → "red handbag".
+    Returns "" when nothing storable remains. Purely local: zero tokens.
+    """
+    t = re.sub(r"\s+", " ", (text or "").strip().strip("\"'")).strip()
+    t = re.sub(r"^(hi|hello|hey|salam)[,!\s]+", "", t, flags=re.IGNORECASE)
+    t = re.sub(
+        r"^(please\s+)?(my\s+)?(full\s+)?name\s+is\s+", "", t, flags=re.IGNORECASE
+    )
+    t = re.sub(
+        r"^(i am|i'm|\bim\b|this is|it'?s|call me)\s+", "", t, flags=re.IGNORECASE
+    )
+    if slot == "name":
+        t = re.sub(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", "", t)
+        t = re.sub(r"\+?\d[\d\s\-()]{6,}\d", "", t)
+        t = re.sub(r"\s+", " ", t)
+    elif slot in ("product", "service"):
+        t = re.sub(
+            r"^(i want( to (order|buy|get))?|i need|i'?d like|i would like|"
+            r"please (give|send) me|give me|send me|order|buy|"
+            r"(my|the)\s+(order|product|service|request)\s+is)\s+",
+            "",
+            t,
+            flags=re.IGNORECASE,
+        )
+    elif slot in ("appointment_time", "date", "quantity"):
+        t = re.sub(
+            r"^((my|the|preferred)\s+\w+\s+is|it'?s)\s+", "", t, flags=re.IGNORECASE
+        )
+    t = t.strip().strip("\"'").strip(" ,.-").strip()
+    if not t or _is_greeting_like(t):
+        return ""
+    return t[:500]
+
+
+async def _assign_slots(
+    text: str,
+    specs: List[Dict[str, Any]],
+    by_name: Dict[str, Any],
+    pending_header: Optional[str],
+    known: Optional[Dict[str, str]] = None,
+) -> Dict[str, str]:
+    """Hybrid slot assignment — free paths first, paid LLM call only if needed.
+
+    1. If the bot just asked for a slot and the reply is a simple answer,
+       assign it directly (zero tokens).
+    2. Phone/email patterns are always picked up by regex (zero tokens),
+       including bonus values mentioned alongside the answer.
+    3. Only complex messages (questions, long text, multi-value) go to one
+       small LLM extraction call (≤200 output tokens on the cheap default
+       model) — and only while the toggle is ON and the lead is incomplete.
+    """
+    assigned: Dict[str, str] = {}
+    fast = _regex_fast_path(text)
+    pending = by_name.get(pending_header or "") if pending_header else None
+    if pending is not None and _is_simple_answer(text, pending.field_type, fast):
+        slot = pending.field_type
+        if slot == "phone":
+            value = fast.get("phone") or (text.strip() if is_valid_phone(text.strip()) else "")
+        elif slot == "email":
+            value = fast.get("email") or (text.strip() if is_valid_email(text.strip()) else "")
+        else:
+            value = _clean_direct_answer(text, slot)
+        if value:
+            assigned[pending.name] = value
+        return assigned
+    return await extract_slots(text, specs, known=known)
+
+
 async def maybe_append_lead_followup(
     db: AsyncSession,
     app: App,
@@ -493,11 +683,22 @@ async def maybe_append_lead_followup(
 ) -> str:
     """Compute the lead-capture suffix for an already-generated answer.
 
-    Returns ``""`` (no-op) when: toggle OFF, no session, no fields defined,
-    lead already complete, or on ANY internal error. Otherwise returns either
-    a one-question follow-up (``"\\n\\n..."``) or a saved-confirmation suffix.
-    Persists partial/complete :class:`Lead` rows; submits to the linked Form
-    exactly once per session. Never raises.
+    How the AI outcome reaches the sheet, and what it costs:
+
+    * The bot asks for ONE missing slot per turn and remembers it
+      (``Lead.pending_slot``). A short direct reply is assigned to that slot
+      with zero LLM calls; phone/email are regex-matched, also free.
+    * ONE small LLM call (≤200 output tokens, cheap default model) happens
+      only for complex messages (multi-value, questions, long text) — and
+      only while the toggle is ON, a session exists, and the lead is
+      incomplete. Nothing here runs when the toggle is OFF.
+    * Rows are sent once per session (``sheet_row_synced`` + ``submit_count``
+      cap of 2: initial save + one correction). After completion, chit-chat
+      is ignored; a message carrying genuinely different data (another
+      product/name) starts ONE new lead row instead of spamming — capped at
+      3 completed leads per session.
+
+    Returns ``""`` (no-op) on ANY internal error. Never raises.
     """
     try:
         if not getattr(app, "lead_capture_enabled", False):
@@ -513,30 +714,138 @@ async def maybe_append_lead_followup(
         ).scalars().all()
         if not fields:
             return ""
-        lead = (
+        by_name = {f.name: f for f in fields}
+        specs = [
+            {"name": f.name, "field_type": f.field_type, "required": f.required}
+            for f in fields
+        ]
+        text = (visitor_text or "").strip()
+
+        rows = (
             await db.execute(
                 select(Lead)
                 .where(Lead.app_id == app.id, Lead.session_id == session_id)
                 .order_by(Lead.created_at.desc())
             )
-        ).scalars().first()
-        if lead is not None and lead.status == "complete":
-            return ""  # Already saved — never nag again.
-        if lead is None:
-            lead = Lead(app_id=app.id, session_id=session_id, status="partial", data={})
-            db.add(lead)
-        data: Dict[str, str] = dict(lead.data or {})
+        ).scalars().all()
+        partials = [r for r in rows if r.status != "complete"]
+        completes = [r for r in rows if r.status == "complete"]
+        lead = partials[0] if partials else None
+        pre_merged: Optional[Dict[str, str]] = None
 
-        specs = [
-            {"name": f.name, "field_type": f.field_type, "required": f.required}
-            for f in fields
-        ]
-        extracted = await extract_slots(visitor_text or "", specs)
-        by_name = {f.name: f for f in fields}
-        for name, value in extracted.items():
-            field = by_name.get(name)
-            if field is not None:
-                _merge_slot(name, field.field_type, value, data)
+        recent: List[str] = []
+        try:
+            recent_rows = (
+                await db.execute(
+                    select(Message.content)
+                    .where(
+                        Message.app_id == app.id,
+                        Message.session_id == session_id,
+                        Message.role == "user",
+                    )
+                    .order_by(Message.id.desc())
+                    .limit(4)
+                )
+            ).scalars().all()
+            recent = [c for c in recent_rows if (c or "").strip() != text][:3]
+        except Exception:  # noqa: BLE001 — recent context is optional
+            recent = []
+
+        if lead is None and completes:
+            # Post-completion message: react ONLY to genuinely new data.
+            latest = completes[0]
+            stored: Dict[str, str] = dict(latest.data or {})
+            if not _is_greeting_like(text) and len(completes) < 3:
+                extracted = await extract_slots(text, specs, known=stored, recent=recent)
+                logger.info("Lead post-completion extraction for session %s: %s", session_id, extracted)
+                diff: Dict[str, str] = {}
+                for name, value in extracted.items():
+                    field = _match_field(by_name, name)
+                    if field is None:
+                        continue
+                    trial = dict(stored)
+                    _merge_slot(field.name, field.field_type, value, trial)
+                    if (trial.get(field.name) or "") != (stored.get(field.name) or "") and trial.get(field.name):
+                        diff[field.name] = trial[field.name]
+                if diff:
+                    merged = dict(stored)
+                    merged.update(diff)
+                    lead = Lead(
+                        app_id=app.id,
+                        session_id=session_id,
+                        status="partial",
+                        data=merged,
+                        pending_slot=None,
+                        submit_count=0,
+                    )
+                    db.add(lead)
+                    pre_merged = merged
+                elif _CORRECTION_RE.search(text):
+                    # Correction framing but nothing extractable (e.g. bare
+                    # "make it blue" that the small model can't resolve): ask
+                    # WHICH detail to update instead of guessing. Free,
+                    # deterministic, zero wrong-field risk.
+                    lead = Lead(
+                        app_id=app.id,
+                        session_id=session_id,
+                        status="partial",
+                        data=dict(stored),
+                        pending_slot="__clarify__",
+                        submit_count=0,
+                    )
+                    db.add(lead)
+                    await db.commit()
+                    return f"\n\n{_clarification_question(fields)}"
+                elif (
+                    not latest.sheet_row_synced
+                    and (latest.submit_count or 0) == 0
+                    and getattr(app, "lead_form_url", None)
+                ):
+                    # Late sync: form link was added after the save. One attempt.
+                    entry_map = {f.name: (f.form_entry_id or "") for f in fields}
+                    if await submit_lead_to_sheet(app.lead_form_url, entry_map, stored):
+                        latest.sheet_row_synced = True
+                        latest.submit_count = 1
+                        await db.commit()
+            if lead is None:
+                return ""  # Chit-chat or identical repeat — never resend.
+        if lead is None:
+            lead = Lead(
+                app_id=app.id,
+                session_id=session_id,
+                status="partial",
+                data={},
+                pending_slot=None,
+                submit_count=0,
+            )
+            db.add(lead)
+            data: Dict[str, str] = {}
+        else:
+            data = dict(lead.data or {})
+
+        if pre_merged is None:
+            # Clarification reply: free keyword match onto the right column.
+            if lead.pending_slot == "__clarify__":
+                hit = _match_correction_slot(text, fields)
+                if hit is not None:
+                    lead.pending_slot = hit.name
+                    await db.commit()
+                    return f"\n\n{followup_question_for(hit.name, hit.field_type)}"
+            # Guard a stale pending pointer (columns were remapped meanwhile).
+            # NOTE: the pending slot may already hold a value (correction
+            # flow overwrites it) — only the field's existence matters.
+            pending_ok = lead.pending_slot in by_name
+            extracted = await _assign_slots(
+                text, specs, by_name, lead.pending_slot if pending_ok else None,
+                known=data,
+            )
+            logger.info("Lead slot assignment for session %s: %s", session_id, extracted)
+            for name, value in extracted.items():
+                field = _match_field(by_name, name)
+                if field is not None:
+                    _merge_slot(field.name, field.field_type, value, data)
+        else:
+            data = dict(pre_merged)
 
         missing = [
             f for f in fields
@@ -545,6 +854,15 @@ async def maybe_append_lead_followup(
         lead.data = data
         if not missing:
             lead.status = "complete"
+            lead.pending_slot = None
+            if any(dict(c.data or {}) == data for c in completes):
+                # Identical to an already-saved row (unparseable clarification
+                # reply, repeat, …): drop this redundant copy — never store a
+                # duplicate, never resend, never falsely confirm. The RAG
+                # answer stands on its own.
+                await db.delete(lead)
+                await db.commit()
+                return ""
             suffix_name = next(
                 (data[f.name] for f in fields
                  if (f.field_type == "name" or (f.field_type == "text" and "name" in f.name.lower()))
@@ -552,14 +870,20 @@ async def maybe_append_lead_followup(
                 "",
             )
             saved_bit = f"Thanks {suffix_name}! " if suffix_name else "Thanks! "
-            if not lead.sheet_row_synced and getattr(app, "lead_form_url", None):
+            if (
+                not lead.sheet_row_synced
+                and (lead.submit_count or 0) < 2
+                and getattr(app, "lead_form_url", None)
+            ):
                 entry_map = {
                     f.name: (f.form_entry_id or "") for f in fields
                 }
-                ok = await submit_lead_to_sheet(app.lead_form_url, entry_map, data)
-                lead.sheet_row_synced = bool(ok)
+                if await submit_lead_to_sheet(app.lead_form_url, entry_map, data):
+                    lead.sheet_row_synced = True
+                    lead.submit_count = (lead.submit_count or 0) + 1
             await db.commit()
             return f"\n\n{saved_bit}Your details have been saved ✅"
+        lead.pending_slot = missing[0].name
         await db.commit()
         first = missing[0]
         return f"\n\n{followup_question_for(first.name, first.field_type)}"
