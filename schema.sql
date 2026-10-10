@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS apps (
     lead_capture_enabled BOOLEAN DEFAULT false,
     lead_sheet_url   VARCHAR(1000),
     lead_form_url    VARCHAR(1000),
+    google_sa_key    TEXT,
+    lead_connection_id UUID,
     created_at      TIMESTAMPTZ DEFAULT now(),
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
@@ -212,6 +214,7 @@ CREATE TABLE IF NOT EXISTS lead_fields (
     required       BOOLEAN DEFAULT true,
     position       INT DEFAULT 0,
     form_entry_id  VARCHAR(50),
+    sheet_connection_id UUID,
     created_at     TIMESTAMPTZ DEFAULT now()
 );
 
@@ -232,6 +235,43 @@ CREATE INDEX IF NOT EXISTS idx_lead_fields_app_position
     ON lead_fields(app_id, position);
 CREATE INDEX IF NOT EXISTS idx_leads_app_session
     ON leads(app_id, session_id);
+
+-- ============================================================
+-- Google Sheets direct-write targets (service-account key lives on
+-- apps.google_sa_key; apps.lead_connection_id marks the active one).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS sheet_connections (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id            UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    label             VARCHAR(100) DEFAULT 'Sheet' NOT NULL,
+    spreadsheet_id    VARCHAR(100) NOT NULL,
+    spreadsheet_url   VARCHAR(1000),
+    spreadsheet_title VARCHAR(255),
+    tab_name          VARCHAR(255),
+    created_at        TIMESTAMPTZ DEFAULT now(),
+    updated_at        TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sheet_conns_app
+    ON sheet_connections(app_id);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_apps_lead_connection'
+    ) THEN
+        ALTER TABLE apps ADD CONSTRAINT fk_apps_lead_connection
+            FOREIGN KEY (lead_connection_id)
+            REFERENCES sheet_connections(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_lead_fields_connection'
+    ) THEN
+        ALTER TABLE lead_fields ADD CONSTRAINT fk_lead_fields_connection
+            FOREIGN KEY (sheet_connection_id)
+            REFERENCES sheet_connections(id) ON DELETE CASCADE;
+    END IF;
+END $$;
 
 CREATE TRIGGER update_leads_modtime
     BEFORE UPDATE ON leads

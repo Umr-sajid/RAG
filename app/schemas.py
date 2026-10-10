@@ -569,53 +569,78 @@ class LeadResponse(BaseModel):
 
 
 class LeadTestRequest(BaseModel):
-    sheet_url: Optional[str] = Field(None, max_length=1000)
-    form_url: Optional[str] = Field(None, max_length=1000)
-    send_test_row: bool = Field(default=False, description="When true and a form is configured, submits one TEST row so the company sees it land in their sheet")
+    send_test_row: bool = Field(default=False, description="When true, appends one TEST row to the active sheet so the company sees it land")
 
 
 class LeadConnectionResult(BaseModel):
-    sheet_reachable: bool = False
-    form_reachable: bool = False
+    sheet_ok: bool = False
     test_row_sent: bool = False
     message: str = ""
 
 
-# Sheet-driven mapping schemas (n8n-style: columns come from the sheet's
-# top row; each column is assigned one AI-output slot).
-class SheetColumnsRequest(BaseModel):
-    sheet_url: Optional[str] = Field(None, max_length=1000, description="Google Sheet link; omitted = use the app's saved link")
-
-
-class SheetColumnsResult(BaseModel):
-    columns: List[str] = Field(default_factory=list, description="Header names from the sheet's top row, in order")
-    error: str = ""
-    sheet_url_used: Optional[str] = None
-
-
-class FormQuestionsRequest(BaseModel):
-    form_url: Optional[str] = Field(None, max_length=1000, description="Linked Google Form responder link; omitted = use the app's saved link")
-
-
-class FormQuestionItem(BaseModel):
-    entry_id: str
-    title: str
-
-
-class FormQuestionsResult(BaseModel):
-    questions: List[FormQuestionItem] = Field(default_factory=list)
-    suggested: Dict[str, str] = Field(default_factory=dict, description="Auto-matched {sheet column header: form entry id}")
-    error: str = ""
-
-
+# Sheet-driven mapping schemas (columns come from the sheet's top row via
+# the authenticated client; each column is assigned one AI-output slot).
 class LeadMappingItem(BaseModel):
     header: str = Field(..., min_length=1, max_length=100, description="Exact sheet column header this row maps")
     slot: str = Field(..., pattern="^(name|phone|email|order_id|generic_id|product|service|appointment_time|date|quantity|note)$", description="AI output the bot collects for this column")
     required: bool = Field(default=True)
-    form_entry_id: Optional[str] = Field(None, max_length=50, description="Form entry id for writes; auto-linked when possible")
+    form_entry_id: Optional[str] = Field(None, max_length=50, description="Legacy (Form-bridge era); ignored by direct writes")
 
 
 class LeadMappingUpdate(BaseModel):
     sheet_url: Optional[str] = Field(None, max_length=1000)
     form_url: Optional[str] = Field(None, max_length=1000)
+    mappings: List[LeadMappingItem] = Field(default_factory=list, description="One item per mapped column; unlisted columns are ignored")
+
+
+# Google Sheets direct-write schemas (service-account key + saved sheets)
+class GoogleKeySave(BaseModel):
+    key_json: str = Field(..., min_length=10, max_length=30000, description="Full service-account JSON key file contents")
+
+
+class GoogleKeyStatus(BaseModel):
+    configured: bool = False
+    client_email: Optional[str] = None
+    project_id: Optional[str] = None
+
+
+class SheetConnectionCreate(BaseModel):
+    label: Optional[str] = Field(None, max_length=100, description="Display name (defaults to the sheet title)")
+    spreadsheet_url: str = Field(..., max_length=1000, description="Pasted Google Sheet link")
+
+
+class SheetConnectionUpdate(BaseModel):
+    label: Optional[str] = Field(None, max_length=100)
+    tab_name: Optional[str] = Field(None, max_length=255, description="Tab receiving rows")
+
+
+class SheetConnectionResponse(BaseModel):
+    id: UUID
+    app_id: UUID
+    label: str
+    spreadsheet_id: str
+    spreadsheet_url: Optional[str] = None
+    spreadsheet_title: Optional[str] = None
+    tab_name: Optional[str] = None
+    active: bool = False
+    mapped: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class MappedColumn(BaseModel):
+    header: str
+    slot: str = "ignore"
+    required: bool = True
+
+
+class ConnColumnsResult(BaseModel):
+    columns: List[MappedColumn] = Field(default_factory=list, description="Sheet headers in order, overlaid with the saved mapping")
+    tabs: List[str] = Field(default_factory=list)
+    active_tab: Optional[str] = None
+    error: str = ""
+
+
+class ConnMappingUpdate(BaseModel):
     mappings: List[LeadMappingItem] = Field(default_factory=list, description="One item per mapped column; unlisted columns are ignored")

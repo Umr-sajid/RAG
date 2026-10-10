@@ -966,22 +966,43 @@
         <label class="lswitch" title="On: the bot asks visitors for the mapped data and saves rows. Off: nothing is asked, nothing is saved."><input type="checkbox" id="leadSwitch"><span class="lslider"></span></label>
         <span id="leadStatus" style="font-size:13px">Off — nothing is asked or saved.</span>
       </div>
-      <div class="hint">1 · Paste your Google Sheet (column names in the top row) → <b>Load columns</b>. 2 · Assign each column an AI output. 3 · Paste the linked Form URL for writes → <b>Auto-link</b> → <b>Save</b>.</div>
-      <label>Google Sheet link</label>
-      <div class="row">
-        <input type="text" id="leadSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" class="grow" style="font-size:11px" disabled>
-        <button class="btn sm" id="btnLeadLoadCols" disabled title="Read the sheet's top row into columns below">Load columns</button>
+      <div class="hint">1 · Paste the <b>service-account key</b> (once — saved for life, until removed). 2 · <b>Add a sheet</b> (shared with the account email). 3 · Open it, pick the tab, assign each column an AI output → <b>Save</b>.</div>
+      <label>Google connection (service-account key)</label>
+      <div id="leadKeyBox">
+        <div class="row">
+          <textarea id="leadKeyText" class="grow" rows="3" placeholder='Paste the full service-account JSON key here ({"type": "service_account", …})' style="font-size:11px;font-family:ui-monospace,monospace" disabled></textarea>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm primary" id="btnLeadKeySave" disabled title="Validate and save the key">Save key</button>
+          <span id="leadKeySaved" style="font-size:11px"></span>
+        </div>
       </div>
-      <div id="leadColumnsList"><div class="hint">Load the sheet to see its columns here.</div></div>
-      <label>Linked Google Form link (writes rows — optional)</label>
-      <div class="row">
-        <input type="text" id="leadFormUrl" placeholder="https://docs.google.com/forms/d/e/…/viewform" class="grow" style="font-size:11px" disabled>
-        <button class="btn sm" id="btnLeadAutoLink" disabled title="Detect the form's questions and match them to columns">Auto-link</button>
+      <div id="leadKeyOn" style="display:none">
+        <div class="row" style="align-items:center">
+          <span class="grow" style="font-size:12px">Connected as <b id="leadKeyEmail"></b></span>
+          <button class="btn sm" id="btnLeadKeyDel" title="Remove the saved key (sheets stay, writes stop)">Remove</button>
+        </div>
+        <div class="hint">Share every sheet with this email as <b>Editor</b>.</div>
+      </div>
+      <label>Saved sheets</label>
+      <div id="leadSheetsList"><div class="hint">No sheets yet — add one below.</div></div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="leadNewSheetUrl" placeholder="Paste another Google Sheet link…" class="grow" style="font-size:11px" disabled>
+        <button class="btn sm" id="btnLeadSheetAdd" disabled title="Validate access and save this sheet">＋ Add sheet</button>
+      </div>
+      <div id="leadWorkBox" style="display:none">
+        <div class="row" style="margin-top:4px;align-items:center">
+          <b id="leadWorkTitle" style="font-size:13px"></b>
+          <span style="flex:1"></span>
+          <label style="font-size:11px">Tab</label>
+          <select id="leadTabSel" style="max-width:180px"></select>
+        </div>
+        <div id="leadColumnsList"><div class="hint">Columns appear here.</div></div>
       </div>
       <div class="hint" id="leadHint" style="display:none"></div>
       <div class="row" style="margin-top:4px">
-        <button class="btn sm primary" id="btnLeadSaveMap" disabled title="Save links + the column mapping">Save</button>
-        <button class="btn sm" id="btnLeadTest" disabled title="Check the links (pass current inputs, nothing saved)">Test</button>
+        <button class="btn sm primary" id="btnLeadSaveMap" disabled title="Save the column mapping for the open sheet">Save mapping</button>
+        <button class="btn sm" id="btnLeadTest" disabled title="Append one TEST row to the active sheet">Send TEST row</button>
         <span id="leadUrlSaved" style="font-size:11px"></span>
         <div style="flex:1"></div>
         <button class="btn sm" id="btnLeadView" style="display:none" title="Show recently collected leads">View leads</button>
@@ -1554,8 +1575,8 @@ async function deleteApp(id, name) {
           $("btnCacheUse").style.display = "none";
           $("selMemory").style.display = "none";
           renderWebhook(null);
-          leadCfg = null; leadCols = [];
-          $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
+          leadCfg = null; leadKey = null; leadConns = []; leadConnId = null; leadCols = []; leadTabs = [];
+          $("leadSheetsList").innerHTML = ""; $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
           $("appName").placeholder = "New app name, e.g. gym";
           $("btnRenameApp").style.display = "none";
           localStorage.removeItem("rag_app");
@@ -2597,42 +2618,63 @@ $("btnCopyWebhook").onclick = () => {
   copyText(location.origin + u).then(() => toast("Webhook URL copied", "ok")).catch(() => toast("Copy failed"));
 };
 
-/* ---------------- data output (sheet-driven mapping) ---------------- */
-let leadCfg = null;   // saved server config {enabled, sheet_url, form_url, fields[]}
-let leadCols = [];    // working rows [{header, slot, required, entry_id}]
+/* ---------------- data output (service-account sheets) ---------------- */
+let leadCfg = null;        // {enabled}
+let leadKey = null;        // {configured, client_email, project_id}
+let leadConns = [];        // saved sheets [{id,label,spreadsheet_id,title,tab,active,mapped}]
+let leadConnId = null;     // open sheet id
+let leadTabs = [];
+let leadCols = [];         // working rows [{header, slot, required}]
 const LEAD_SLOT_OPTS = [["ignore", "Ignore — skip"], ["name", "Name"], ["phone", "Phone"], ["email", "Email"], ["order_id", "Order ID"], ["generic_id", "ID (general)"], ["product", "Product"], ["service", "Service"], ["appointment_time", "Appointment time"], ["date", "Date"], ["quantity", "Quantity"], ["note", "Note"]];
 function applyLeadToggleUI(on) {
   $("leadSwitch").checked = !!on;
   $("leadSwitch").disabled = false;
   $("leadStatus").textContent = on ? "On — bot asks for the mapped data and saves rows." : "Off — nothing is asked or saved.";
-  for (const id of ["leadSheetUrl", "leadFormUrl", "btnLeadLoadCols", "btnLeadAutoLink", "btnLeadSaveMap", "btnLeadTest"]) $(id).disabled = !on;
+  const keyOn = !!(leadKey && leadKey.configured);
+  $("btnLeadSaveMap").disabled = !(on && keyOn);
+  $("btnLeadTest").disabled = !(on && keyOn);
   $("btnLeadView").style.display = ""; $("btnLeadCsv").style.display = "";
+}
+function activeLeadConn() { return leadConns.find(c => c.active) || null; }
+function renderKey() {
+  const on = !!(leadKey && leadKey.configured);
+  $("leadKeyBox").style.display = on ? "none" : "";
+  $("leadKeyOn").style.display = on ? "" : "none";
+  if (on) $("leadKeyEmail").textContent = leadKey.client_email || "";
+}
+function renderConns() {
+  const box = $("leadSheetsList");
+  if (!leadConns.length) { box.innerHTML = '<div class="hint">No sheets yet — add one below.</div>'; return; }
+  box.innerHTML = leadConns.map(c => `
+    <div class="row" data-conn="${c.id}" style="margin-top:6px;align-items:center">
+      <span class="grow" style="font-size:12px"><b>${esc(c.label)}</b> <span class="hint" style="display:inline">· ${esc(c.spreadsheet_title || "")} · ${esc(c.tab_name || "no tab")} · ${c.mapped} mapped${c.active ? " · <b>ACTIVE</b>" : ""}</span></span>
+      <button class="btn sm" data-act="open" title="Open mapping">Open</button>
+      ${c.active ? "" : '<button class="btn sm" data-act="go" title="Receive rows here">Activate</button>'}
+      <button class="btn sm" data-act="del" title="Delete this saved sheet">✕</button>
+    </div>`).join("");
 }
 function renderLeadCols() {
   const box = $("leadColumnsList");
-  if (!leadCols.length) { box.innerHTML = '<div class="hint">Load the sheet to see its columns here.</div>'; return; }
+  if (!leadConnId) { box.innerHTML = '<div class="hint">Open a saved sheet above to map its columns.</div>'; return; }
+  if (!leadCols.length) { box.innerHTML = '<div class="hint">No columns — check the tab has a header row.</div>'; return; }
   box.innerHTML = leadCols.map((c, i) => `
-    <div style="border:1px solid var(--border);border-radius:10px;padding:8px;margin-top:6px">
-      <div class="row" style="align-items:center">
-        <span class="grow" style="font-size:12px"><b>${esc(c.header)}</b></span>
-        <select data-col="${i}" data-k="slot" style="max-width:150px" title="Which AI output goes into this column">
-          ${LEAD_SLOT_OPTS.map(([v, l]) => `<option value="${v}"${c.slot === v ? " selected" : ""}>${l}</option>`).join("")}
-        </select>
-        <label style="display:flex;align-items:center;gap:4px;font-size:11px" title="Must be collected before the row is saved"><input type="checkbox" data-col="${i}" data-k="req"${c.required ? " checked" : ""}> Req</label>
-      </div>
-      <div class="row" style="margin-top:6px;align-items:center">
-        <input type="text" class="grow" data-col="${i}" data-k="entry" value="${esc(c.entry_id)}" placeholder="form entry id — filled by Auto-link" style="font-size:11px">
-        <span style="font-size:11px" title="Write-link status">${c.entry_id ? "✓ linked" : "• no entry"}</span>
-      </div>
+    <div class="row" style="margin-top:6px;align-items:center">
+      <span class="grow" style="font-size:12px"><b>${esc(c.header)}</b></span>
+      <select data-col="${i}" data-k="slot" style="max-width:150px" title="Which AI output goes into this column">
+        ${LEAD_SLOT_OPTS.map(([v, l]) => `<option value="${v}"${c.slot === v ? " selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <label style="display:flex;align-items:center;gap:4px;font-size:11px" title="Must be collected before the row is saved"><input type="checkbox" data-col="${i}" data-k="req"${c.required ? " checked" : ""}> Req</label>
     </div>`).join("");
 }
 function updateLeadHint() {
   const hint = $("leadHint");
   const on = $("leadSwitch").checked;
-  const mapped = leadCols.filter(c => c.slot !== "ignore").length;
   if (!state.appId) { hint.style.display = "none"; return; }
-  if (on && !mapped) { hint.style.display = ""; hint.textContent = "Toggle is on but no column is mapped — assign an AI output to at least one column and Save."; }
-  else if (on && !$("leadFormUrl").value.trim()) { hint.style.display = ""; hint.textContent = "Saving locally only. Paste the linked Form URL for sheet rows, then Auto-link + Save."; }
+  const keyOn = !!(leadKey && leadKey.configured);
+  const mapped = leadCols.filter(c => c.slot !== "ignore").length;
+  if (!keyOn) { hint.style.display = ""; hint.textContent = "Paste the service-account key above — sheets stay disconnected until then."; }
+  else if (on && !activeLeadConn()) { hint.style.display = ""; hint.textContent = "Key connected. Add a sheet below and activate it to receive rows."; }
+  else if (on && leadConnId && !mapped) { hint.style.display = ""; hint.textContent = "Assign an AI output to at least one column and Save mapping."; }
   else hint.style.display = "none";
 }
 async function loadLeadConfig() {
@@ -2640,14 +2682,13 @@ async function loadLeadConfig() {
   try {
     const cfg = await api("/apps/" + state.appId + "/lead-capture");
     leadCfg = cfg;
-    if (document.activeElement !== $("leadSheetUrl")) $("leadSheetUrl").value = cfg.sheet_url || "";
-    if (document.activeElement !== $("leadFormUrl")) $("leadFormUrl").value = cfg.form_url || "";
+    leadKey = await api("/apps/" + state.appId + "/google-key");
+    leadConns = await api("/apps/" + state.appId + "/sheets");
+    renderKey(); renderConns();
     applyLeadToggleUI(!!cfg.enabled);
-    // Columns come ONLY from the loaded sheet — never premade. If a sheet is
-    // linked, (re)load its top row and merge the saved mapping onto it.
-    leadCols = [];
-    if (cfg.sheet_url) await refreshLeadColumns(true);
-    else { renderLeadCols(); }
+    const target = activeLeadConn() || leadConns[0] || null;
+    if (target) await selectConn(target.id, true);
+    else { leadConnId = null; leadCols = []; leadTabs = []; $("leadWorkBox").style.display = "none"; renderLeadCols(); }
     updateLeadHint();
   } catch (e) { toast("Data output: " + e.message); }
 }
@@ -2666,31 +2707,105 @@ function guessLeadSlot(h) {
   if (/note|message|comment|remark|detail/.test(n)) return "note";
   return "ignore";
 }
-async function refreshLeadColumns(silent) {
+async function selectConn(id, silent) {
   if (!state.appId) return;
-  const url = $("leadSheetUrl").value.trim() || (leadCfg && leadCfg.sheet_url) || "";
-  if (!url) { if (!silent) toast("Paste the Google Sheet link first"); return; }
+  leadConnId = id;
+  const c = leadConns.find(x => x.id === id);
+  $("leadWorkBox").style.display = "";
+  $("leadWorkTitle").textContent = c ? c.label : "";
   try {
-    const r = await api("/apps/" + state.appId + "/lead-sheet-columns", { method: "POST", body: JSON.stringify({ sheet_url: url }) });
-    if (r.error || !(r.columns || []).length) {
-      if (!silent) toast(r.error || "No columns found", "error");
+    const r = await api("/apps/" + state.appId + "/sheets/" + id + "/columns");
+    if (r.error) {
+      leadTabs = r.tabs || []; leadCols = [];
+      syncTabSel(r.active_tab); renderLeadCols(); updateLeadHint();
+      if (!silent) toast(r.error, "error");
       return;
     }
-    const keep = {};
-    leadCols.forEach(c => { keep[c.header.toLowerCase()] = c; });
-    ((leadCfg && leadCfg.fields) || []).forEach(f => {
-      const k = (f.name || "").toLowerCase();
-      if (k && !keep[k]) keep[k] = { header: f.name, slot: f.field_type, required: !!f.required, entry_id: f.form_entry_id || "" };
-    });
-    leadCols = r.columns.map(h => {
-      const s = keep[h.toLowerCase()];
-      const slot = (s && LEAD_SLOT_OPTS.some(o => o[0] === s.slot)) ? s.slot : guessLeadSlot(h);
-      return { header: h, slot, required: s ? !!s.required : true, entry_id: (s && s.entry_id) || "" };
-    });
+    leadTabs = r.tabs || [];
+    syncTabSel(r.active_tab);
+    leadCols = (r.columns || []).map(col => ({
+      header: col.header,
+      slot: col.slot !== "ignore" ? col.slot : guessLeadSlot(col.header),
+      required: col.required,
+    }));
     renderLeadCols(); updateLeadHint();
-    if (!silent) toast(r.columns.length + " columns loaded — assign each an AI output, then Save", "ok");
+    if (!silent) toast(leadCols.length + " columns loaded — assign each an AI output, then Save mapping", "ok");
   } catch (e) { if (!silent) toast(e.message); }
 }
+function syncTabSel(active) {
+  $("leadTabSel").innerHTML = leadTabs.map(t => `<option value="${esc(t)}"${t === (active || "") ? " selected" : ""}>${esc(t)}</option>`).join("");
+}
+$("leadTabSel").onchange = async () => {
+  if (!state.appId || !leadConnId) return;
+  try {
+    await api("/apps/" + state.appId + "/sheets/" + leadConnId, { method: "PUT", body: JSON.stringify({ tab_name: $("leadTabSel").value }) });
+    leadConns = await api("/apps/" + state.appId + "/sheets");
+    renderConns();
+    await selectConn(leadConnId, true);
+    toast("Tab switched", "ok");
+  } catch (e) { toast(e.message); }
+};
+$("btnLeadKeySave").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  const v = $("leadKeyText").value.trim();
+  if (!v) return toast("Paste the service-account JSON key first");
+  try {
+    leadKey = await api("/apps/" + state.appId + "/google-key", { method: "PUT", body: JSON.stringify({ key_json: v }) });
+    $("leadKeyText").value = "";
+    renderKey(); applyLeadToggleUI(!!(leadCfg && leadCfg.enabled)); updateLeadHint();
+    toast("Google key saved — share your sheets with " + (leadKey.client_email || "the account email"), "ok");
+  } catch (e) { toast(e.message); }
+};
+$("btnLeadKeyDel").onclick = () => {
+  if (!state.appId) return toast("Select an app first");
+  cfDialog("Remove the Google key?", "Writes stop immediately. Saved sheets and mappings stay.", "Remove key", "danger", async () => {
+    try {
+      leadKey = await api("/apps/" + state.appId + "/google-key", { method: "DELETE" });
+      renderKey(); applyLeadToggleUI(!!(leadCfg && leadCfg.enabled)); updateLeadHint();
+      toast("Key removed", "ok");
+    } catch (e) { toast(e.message); }
+  });
+};
+$("btnLeadSheetAdd").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  const url = $("leadNewSheetUrl").value.trim();
+  if (!url) return toast("Paste a Google Sheet link first");
+  try {
+    const c = await api("/apps/" + state.appId + "/sheets", { method: "POST", body: JSON.stringify({ spreadsheet_url: url }) });
+    $("leadNewSheetUrl").value = "";
+    leadConns = await api("/apps/" + state.appId + "/sheets");
+    renderConns(); updateLeadHint();
+    await selectConn(c.id);
+    toast("Sheet saved" + (c.active ? " and activated" : ""), "ok");
+  } catch (e) { toast(e.message); }
+};
+$("leadSheetsList").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn || !state.appId) return;
+  const row = btn.closest("[data-conn]");
+  const id = row && row.dataset.conn;
+  if (!id) return;
+  try {
+    if (btn.dataset.act === "open") { await selectConn(id); }
+    else if (btn.dataset.act === "go") {
+      await api("/apps/" + state.appId + "/sheets/" + id + "/activate", { method: "POST" });
+      leadConns = await api("/apps/" + state.appId + "/sheets");
+      renderConns(); updateLeadHint();
+      toast("Active sheet switched — new rows go here", "ok");
+    } else if (btn.dataset.act === "del") {
+      cfDialog("Delete this saved sheet?", "Its column mapping is removed too. Collected leads stay.", "Delete sheet", "danger", async () => {
+        try {
+          await api("/apps/" + state.appId + "/sheets/" + id, { method: "DELETE" });
+          leadConns = await api("/apps/" + state.appId + "/sheets");
+          renderConns();
+          if (leadConnId === id) { leadConnId = null; leadCols = []; leadTabs = []; $("leadWorkBox").style.display = "none"; renderLeadCols(); }
+          updateLeadHint();
+          toast("Sheet deleted", "ok");
+        } catch (e) { toast(e.message); }
+      });
+    }
+  } catch (e) { toast(e.message); }
+});
 $("leadSwitch").onchange = async () => {
   if (!state.appId) { $("leadSwitch").checked = false; return toast("Select an app first"); }
   const sw = $("leadSwitch");
@@ -2704,7 +2819,6 @@ $("leadSwitch").onchange = async () => {
   } catch (e) { toast(e.message); sw.checked = !sw.checked; }
   sw.disabled = false;
 };
-$("btnLeadLoadCols").onclick = () => refreshLeadColumns(false);
 $("leadColumnsList").addEventListener("change", (ev) => {
   const el = ev.target.closest("[data-col]");
   if (!el) return;
@@ -2712,65 +2826,24 @@ $("leadColumnsList").addEventListener("change", (ev) => {
   if (!row) return;
   if (el.dataset.k === "slot") row.slot = el.value;
   else if (el.dataset.k === "req") row.required = el.checked;
-  else if (el.dataset.k === "entry") row.entry_id = el.value.trim();
   renderLeadCols(); updateLeadHint();
 });
-$("btnLeadAutoLink").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const url = $("leadFormUrl").value.trim() || (leadCfg && leadCfg.form_url) || "";
-  if (!url) return toast("Paste the linked Form URL first");
-  try {
-    const r = await api("/apps/" + state.appId + "/lead-form-questions", { method: "POST", body: JSON.stringify({ form_url: url }) });
-    let n = 0;
-    leadCols.forEach(c => {
-      const eid = r.suggested && r.suggested[c.header];
-      if (eid && !c.entry_id) { c.entry_id = eid; n++; }
-    });
-    renderLeadCols(); updateLeadHint();
-    toast(n ? n + " column(s) auto-linked to form questions" : (r.error || "No matches — make question titles match the columns, or paste entry ids manually"), n ? "ok" : "error");
-  } catch (e) { toast(e.message); }
-};
-let leadUrlTimer = null;
-function markLeadUrlsSaved(ok) {
-  $("leadUrlSaved").textContent = ok ? "Saved ✓" : "";
-  if (ok) setTimeout(() => { $("leadUrlSaved").textContent = ""; }, 2500);
-}
-async function saveLeadUrlsNow() {
-  if (!state.appId) return;
-  try {
-    const cfg = await api("/apps/" + state.appId + "/lead-capture", { method: "PUT", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim() }) });
-    if (leadCfg) { leadCfg.sheet_url = cfg.sheet_url; leadCfg.form_url = cfg.form_url; }
-    markLeadUrlsSaved(true);
-  } catch (e) { toast(e.message); }
-}
-function queueLeadUrlSave() {
-  if (leadUrlTimer) clearTimeout(leadUrlTimer);
-  leadUrlTimer = setTimeout(() => { leadUrlTimer = null; saveLeadUrlsNow(); }, 800);
-}
-function flushLeadUrlSave() {
-  if (leadUrlTimer) { clearTimeout(leadUrlTimer); leadUrlTimer = null; saveLeadUrlsNow(); }
-}
-$("leadSheetUrl").addEventListener("input", queueLeadUrlSave);
-$("leadFormUrl").addEventListener("input", queueLeadUrlSave);
 $("btnLeadSaveMap").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
-  flushLeadUrlSave();
-  if (!leadCols.length) { toast("Links saved. Load the sheet columns to build the mapping.", "ok"); return; }
-  const mappings = leadCols.filter(c => c.slot !== "ignore").map(c => ({ header: c.header, slot: c.slot, required: c.required, form_entry_id: c.entry_id || null }));
+  if (!leadConnId) return toast("Open a sheet first");
+  const mappings = leadCols.filter(c => c.slot !== "ignore").map(c => ({ header: c.header, slot: c.slot, required: c.required }));
   try {
-    const cfg = await api("/apps/" + state.appId + "/lead-mapping", { method: "PUT", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim(), mappings }) });
-    leadCfg = cfg;
-    applyLeadToggleUI(!!cfg.enabled);
-    leadCols = (cfg.fields || []).map(f => ({ header: f.name, slot: f.field_type, required: !!f.required, entry_id: f.form_entry_id || "" }));
-    renderLeadCols(); updateLeadHint();
-    toast("Saved — " + mappings.length + " mapped column(s)", "ok");
+    await api("/apps/" + state.appId + "/sheets/" + leadConnId + "/mapping", { method: "PUT", body: JSON.stringify({ mappings }) });
+    leadConns = await api("/apps/" + state.appId + "/sheets");
+    renderConns(); updateLeadHint();
+    toast("Mapping saved — " + mappings.length + " column(s)", "ok");
   } catch (e) { toast(e.message); }
 };
 $("btnLeadTest").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
   try {
-    const r = await api("/apps/" + state.appId + "/lead-test", { method: "POST", body: JSON.stringify({ sheet_url: $("leadSheetUrl").value.trim(), form_url: $("leadFormUrl").value.trim() }) });
-    toast(r.message || "Checked", (r.sheet_reachable || r.form_reachable) ? "ok" : "error");
+    const r = await api("/apps/" + state.appId + "/lead-test", { method: "POST", body: JSON.stringify({ send_test_row: true }) });
+    toast(r.message || "Checked", r.sheet_ok ? "ok" : "error");
   } catch (e) { toast(e.message); }
 };
 $("btnLeadView").onclick = async () => {
@@ -2874,8 +2947,8 @@ function openLeadModal() {
   loadLeadConfig();
 }
 $("btnLead").onclick = openLeadModal;
-$("leadClose").onclick = () => { flushLeadUrlSave(); $("leadScrim").classList.remove("open"); };
-$("leadScrim").addEventListener("click", (e) => { if (e.target === $("leadScrim")) { flushLeadUrlSave(); $("leadScrim").classList.remove("open"); } });
+$("leadClose").onclick = () => $("leadScrim").classList.remove("open");
+$("leadScrim").addEventListener("click", (e) => { if (e.target === $("leadScrim")) $("leadScrim").classList.remove("open"); });
 
 /* ---------------- cache manager modal ---------------- */
 function fmtTtl(sec) {

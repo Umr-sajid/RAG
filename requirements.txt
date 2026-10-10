@@ -5,6 +5,7 @@ asyncpg
 pgvector>=0.3
 redis[hiredis]>=5.0
 httpx
+google-auth>=2.0
 openai>=1.30
 tiktoken
 pydantic>=2.0

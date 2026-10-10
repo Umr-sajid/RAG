@@ -115,6 +115,16 @@ class App(Base):
     lead_capture_enabled: Mapped[bool] = mapped_column(BOOLEAN, default=False)
     lead_sheet_url: Mapped[Optional[str]] = mapped_column(VARCHAR(1000), nullable=True)
     lead_form_url: Mapped[Optional[str]] = mapped_column(VARCHAR(1000), nullable=True)
+    # --- Google Sheets direct writes (service-account key, lifetime in DB).
+    # Pasted once from the console; only client_email is ever displayed.
+    # Same at-rest practice as the per-app LLM keys.
+    google_sa_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Active sheet connection receiving rows (NULL = none active → local only).
+    lead_connection_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sheet_connections.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -141,6 +151,12 @@ class App(Base):
     )
     leads: Mapped[List["Lead"]] = relationship(
         "Lead", back_populates="app", cascade="all, delete-orphan"
+    )
+    sheet_connections: Mapped[List["SheetConnection"]] = relationship(
+        "SheetConnection",
+        back_populates="app",
+        cascade="all, delete-orphan",
+        foreign_keys="SheetConnection.app_id",
     )
 
 
@@ -306,13 +322,11 @@ class GlobalSetting(Base):
 class LeadField(Base):
     """One required/optional data slot a company wants the bot to collect.
 
-    Defined per app from the console's Data Saving panel (or a niche
-    template). ``field_type`` is one of: text, phone, email, product,
-    appointment_time, date, choice, note. ``form_entry_id`` maps the field to
-    a Google Form question (``entry.<digits>``) so a completed lead can be
-    submitted as a sheet row with zero Google credentials server-side.
+    ``name`` is the exact sheet column header, ``field_type`` the AI-output
+    slot collected for it (name/phone/email/order_id/…​). ``sheet_connection_id``
+    scopes the field to one saved sheet; NULL = legacy app-level field.
+    ``form_entry_id`` is legacy (Form-bridge era) and unused by direct writes.
     """
-
     __tablename__ = "lead_fields"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -326,11 +340,59 @@ class LeadField(Base):
     required: Mapped[bool] = mapped_column(BOOLEAN, default=True)
     position: Mapped[int] = mapped_column(INTEGER, default=0)
     form_entry_id: Mapped[Optional[str]] = mapped_column(VARCHAR(50), nullable=True)
+    # Owning sheet connection (NULL = legacy app-level field, used only when
+    # the app has no active connection).
+    sheet_connection_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sheet_connections.id", ondelete="CASCADE"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     app: Mapped["App"] = relationship("App", back_populates="lead_fields")
+
+
+class SheetConnection(Base):
+    """One saved Google Sheet target for an app (bill book / order book / …).
+
+    Auth comes from the app's lifetime service-account key; each connection
+    only stores WHICH spreadsheet + tab to write. The app's
+    ``lead_connection_id`` marks the active one receiving rows. Saved until
+    deleted — add another anytime, delete anytime.
+    """
+
+    __tablename__ = "sheet_connections"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    app_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(VARCHAR(100), nullable=False, default="Sheet")
+    spreadsheet_id: Mapped[str] = mapped_column(VARCHAR(100), nullable=False)
+    spreadsheet_url: Mapped[Optional[str]] = mapped_column(VARCHAR(1000), nullable=True)
+    spreadsheet_title: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    tab_name: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    app: Mapped["App"] = relationship(
+        "App",
+        back_populates="sheet_connections",
+        foreign_keys="SheetConnection.app_id",
+    )
+    fields: Mapped[List["LeadField"]] = relationship(
+        "LeadField",
+        primaryjoin="SheetConnection.id == foreign(LeadField.sheet_connection_id)",
+        cascade="all, delete-orphan",
+    )
 
 
 class Lead(Base):

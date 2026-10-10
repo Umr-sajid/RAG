@@ -17,10 +17,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import App, Lead, LeadField, User
+from app.models import App, Lead, LeadField, SheetConnection, User
 from app.schemas import (
-    FormQuestionsRequest,
-    FormQuestionsResult,
+    ConnColumnsResult,
+    ConnMappingUpdate,
+    GoogleKeySave,
+    GoogleKeyStatus,
     LeadCaptureConfigResponse,
     LeadCaptureUpdate,
     LeadConnectionResult,
@@ -31,11 +33,14 @@ from app.schemas import (
     LeadResponse,
     LeadTemplateApply,
     LeadTestRequest,
-    SheetColumnsRequest,
-    SheetColumnsResult,
+    MappedColumn,
+    SheetConnectionCreate,
+    SheetConnectionResponse,
+    SheetConnectionUpdate,
 )
 from app.security import ensure_app_access, require_console_user
 from app.services import leadcapture
+from app.services.sheets import SheetsError, check_access, get_headers, get_spreadsheet, parse_sa_key
 
 logger = logging.getLogger(__name__)
 
@@ -53,14 +58,48 @@ async def _load_app(db: AsyncSession, user: User, app_id: UUID) -> App:
     return app
 
 
-async def _ordered_fields(db: AsyncSession, app_id: UUID) -> list:
+async def _ordered_fields(db: AsyncSession, app_id: UUID, conn_id=None) -> list:
+    stmt = select(LeadField).where(LeadField.app_id == app_id)
+    if conn_id is not None:
+        stmt = stmt.where(LeadField.sheet_connection_id == conn_id)
     return (
-        await db.execute(
-            select(LeadField)
-            .where(LeadField.app_id == app_id)
-            .order_by(LeadField.position, LeadField.name)
-        )
+        await db.execute(stmt.order_by(LeadField.position, LeadField.name))
     ).scalars().all()
+
+
+def _conn_response(app: App, conn: SheetConnection, mapped: int) -> SheetConnectionResponse:
+    return SheetConnectionResponse(
+        id=conn.id,
+        app_id=app.id,
+        label=conn.label or "Sheet",
+        spreadsheet_id=conn.spreadsheet_id,
+        spreadsheet_url=conn.spreadsheet_url,
+        spreadsheet_title=conn.spreadsheet_title,
+        tab_name=conn.tab_name,
+        active=bool(getattr(app, "lead_connection_id", None) and str(app.lead_connection_id) == str(conn.id)),
+        mapped=mapped,
+    )
+
+
+async def _load_conn(db: AsyncSession, user: User, app: App, conn_id: UUID) -> SheetConnection:
+    conn = (await db.execute(
+        select(SheetConnection).where(
+            SheetConnection.id == conn_id, SheetConnection.app_id == app.id
+        )
+    )).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved sheet not found.")
+    return conn
+
+
+def _require_key(app: App) -> str:
+    key = getattr(app, "google_sa_key", None)
+    if not key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No Google key saved — paste the service-account JSON key first.",
+        )
+    return key
 
 
 @router.get("/{app_id}/lead-niches")
@@ -273,80 +312,294 @@ async def test_lead_connection(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_console_user),
 ):
-    """Read-only reachability check for Sheet/Form links (+ optional TEST row).
+    """Check the active sheet is reachable (+ optional TEST row appended).
 
-    Falls back to the app's saved links when the request omits them. With
-    ``send_test_row`` and a reachable form + at least one mapped field, one
-    row of TEST values is submitted so the company sees it land in the sheet.
+    With ``send_test_row``, one row of TEST values is appended to the active
+    sheet/tab so the company sees it land.
     """
     app = await _load_app(db, user, app_id)
-    sheet_url = payload.sheet_url or getattr(app, "lead_sheet_url", None)
-    form_url = payload.form_url or getattr(app, "lead_form_url", None)
-    check = await leadcapture.test_sheet_connection(sheet_url, form_url)
+    conn_id = getattr(app, "lead_connection_id", None)
+    if not conn_id:
+        return LeadConnectionResult(sheet_ok=False, message="No active sheet — add a sheet and activate it first.")
+    conn = await _load_conn(db, user, app, conn_id)
+    try:
+        key = _require_key(app)
+    except HTTPException as exc:
+        return LeadConnectionResult(sheet_ok=False, message=exc.detail)
+    probe = await check_access(key, conn.spreadsheet_id)
+    if not probe.get("ok"):
+        return LeadConnectionResult(sheet_ok=False, message=probe.get("error", ""))
     test_row_sent = False
-    if payload.send_test_row and form_url and check.get("form_reachable"):
-        fields = await _ordered_fields(db, app.id)
-        entry_map = {f.name: (f.form_entry_id or "") for f in fields}
-        if any(entry_map.values()):
-            test_row_sent = await leadcapture.submit_lead_to_sheet(
-                form_url, entry_map, {name: "TEST — connection check" for name in entry_map}
+    message = f"Sheet '{probe.get('title') or conn.spreadsheet_id}' reachable."
+    if payload.send_test_row:
+        fields = await _ordered_fields(db, app.id, conn.id)
+        headers = [f.name for f in fields]
+        if not headers:
+            return LeadConnectionResult(sheet_ok=True, message=message + " Map at least one column before sending a TEST row.")
+        try:
+            test_row_sent = await leadcapture.append_lead_to_sheet(
+                key, conn.spreadsheet_id, conn.tab_name or "",
+                headers, {h: "TEST — connection check" for h in headers},
             )
-            check["message"] += " TEST row sent." if test_row_sent else " TEST row failed to send."
-        else:
-            check["message"] += " Map at least one field to a Form question before sending a TEST row."
-    return LeadConnectionResult(
-        sheet_reachable=bool(check.get("sheet_reachable")),
-        form_reachable=bool(check.get("form_reachable")),
-        test_row_sent=test_row_sent,
-        message=check.get("message", ""),
-    )
+            message += " TEST row appended." if test_row_sent else " TEST row failed to append."
+        except Exception as exc:  # noqa: BLE001
+            message += f" TEST row failed: {exc}"
+    return LeadConnectionResult(sheet_ok=True, test_row_sent=test_row_sent, message=message)
 
 
-@router.post("/{app_id}/lead-sheet-columns", response_model=SheetColumnsResult)
-async def get_lead_sheet_columns(
+@router.get("/{app_id}/google-key", response_model=GoogleKeyStatus)
+async def get_google_key_status(
     app_id: UUID,
-    payload: SheetColumnsRequest,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_console_user),
 ):
-    """Read the sheet's top row and return its column headers in order.
+    """Whether a service-account key is saved (lifetime, until removed)."""
+    app = await _load_app(db, user, app_id)
+    key = getattr(app, "google_sa_key", None)
+    if not key:
+        return GoogleKeyStatus(configured=False)
+    try:
+        info = parse_sa_key(key)
+        return GoogleKeyStatus(configured=True, client_email=info["client_email"], project_id=info["project_id"])
+    except ValueError:
+        return GoogleKeyStatus(configured=False)
 
-    Keyless read of a link-shared sheet; failures return a human-readable
-    ``error`` (sharing off, bad link, empty row 1) instead of raising.
+
+@router.put("/{app_id}/google-key", response_model=GoogleKeyStatus)
+async def save_google_key(
+    app_id: UUID,
+    payload: GoogleKeySave,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Save the service-account JSON key (validated, stored until removed)."""
+    app = await _load_app(db, user, app_id)
+    try:
+        info = parse_sa_key(payload.key_json)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    app.google_sa_key = payload.key_json.strip()
+    await db.commit()
+    return GoogleKeyStatus(configured=True, client_email=info["client_email"], project_id=info["project_id"])
+
+
+@router.delete("/{app_id}/google-key", response_model=GoogleKeyStatus)
+async def delete_google_key(
+    app_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Remove the saved key (saved sheets stay, but writes stop)."""
+    app = await _load_app(db, user, app_id)
+    app.google_sa_key = None
+    await db.commit()
+    return GoogleKeyStatus(configured=False)
+
+
+@router.get("/{app_id}/sheets", response_model=List[SheetConnectionResponse])
+async def list_sheets(
+    app_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """All saved sheet targets for this app (active first)."""
+    app = await _load_app(db, user, app_id)
+    conns = (
+        await db.execute(
+            select(SheetConnection)
+            .where(SheetConnection.app_id == app.id)
+            .order_by(SheetConnection.created_at)
+        )
+    ).scalars().all()
+    out = []
+    for conn in conns:
+        fields = await _ordered_fields(db, app.id, conn.id)
+        out.append(_conn_response(app, conn, len(fields)))
+    active_id = str(getattr(app, "lead_connection_id", None) or "")
+    out.sort(key=lambda r: (str(r.id) != active_id, r.label))
+    return out
+
+
+@router.post("/{app_id}/sheets", response_model=SheetConnectionResponse, status_code=status.HTTP_201_CREATED)
+async def add_sheet(
+    app_id: UUID,
+    payload: SheetConnectionCreate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Save another sheet: validates access via the client, then stores it.
+
+    The first saved sheet auto-activates; later ones are activated manually.
     """
     app = await _load_app(db, user, app_id)
-    sheet_url = (payload.sheet_url or "").strip() or getattr(app, "lead_sheet_url", None)
-    res = await leadcapture.fetch_sheet_headers(sheet_url or "")
-    return SheetColumnsResult(
-        columns=res.get("columns", []),
-        error=res.get("error", ""),
-        sheet_url_used=sheet_url,
+    key = _require_key(app)
+    sheet_id = leadcapture.extract_sheet_id((payload.spreadsheet_url or "").strip())
+    if not sheet_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That doesn't look like a Google Sheet link.")
+    try:
+        info = await get_spreadsheet(key, sheet_id)
+    except SheetsError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    conn = SheetConnection(
+        app_id=app.id,
+        label=(payload.label or "").strip() or info.get("title") or "Sheet",
+        spreadsheet_id=sheet_id,
+        spreadsheet_url=(payload.spreadsheet_url or "").strip() or None,
+        spreadsheet_title=info.get("title") or "",
+        tab_name=(info.get("tabs") or [""])[0],
     )
+    db.add(conn)
+    await db.flush()
+    if not getattr(app, "lead_connection_id", None):
+        app.lead_connection_id = conn.id
+    await db.commit()
+    await db.refresh(conn)
+    await db.refresh(app)
+    return _conn_response(app, conn, 0)
 
 
-@router.post("/{app_id}/lead-form-questions", response_model=FormQuestionsResult)
-async def get_lead_form_questions(
+@router.put("/{app_id}/sheets/{conn_id}", response_model=SheetConnectionResponse)
+async def update_sheet(
     app_id: UUID,
-    payload: FormQuestionsRequest,
+    conn_id: UUID,
+    payload: SheetConnectionUpdate,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_console_user),
 ):
-    """List the linked Form's questions + auto-matched column → entry ids."""
+    """Rename a saved sheet or switch its receiving tab."""
     app = await _load_app(db, user, app_id)
-    form_url = (payload.form_url or "").strip() or getattr(app, "lead_form_url", None)
-    res = await leadcapture.fetch_form_questions(form_url or "")
-    questions = res.get("questions", [])
-    suggested: dict = {}
-    if questions:
-        fields = await _ordered_fields(db, app.id)
-        suggested = leadcapture.suggest_mapping(
-            [f.name for f in fields],
-            questions,
+    conn = await _load_conn(db, user, app, conn_id)
+    update_data = payload.model_dump(exclude_unset=True)
+    if "label" in update_data and update_data["label"] is not None:
+        conn.label = update_data["label"].strip() or conn.label
+    if "tab_name" in update_data and update_data["tab_name"] is not None:
+        conn.tab_name = update_data["tab_name"].strip() or None
+    await db.commit()
+    await db.refresh(conn)
+    fields = await _ordered_fields(db, app.id, conn.id)
+    return _conn_response(app, conn, len(fields))
+
+
+@router.delete("/{app_id}/sheets/{conn_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_sheet(
+    app_id: UUID,
+    conn_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Delete a saved sheet (+ its mapping). Active pointer clears itself."""
+    app = await _load_app(db, user, app_id)
+    conn = await _load_conn(db, user, app, conn_id)
+    await db.delete(conn)
+    await db.commit()
+    return None
+
+
+@router.post("/{app_id}/sheets/{conn_id}/activate", response_model=SheetConnectionResponse)
+async def activate_sheet(
+    app_id: UUID,
+    conn_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Make this sheet the active row receiver."""
+    app = await _load_app(db, user, app_id)
+    conn = await _load_conn(db, user, app, conn_id)
+    app.lead_connection_id = conn.id
+    await db.commit()
+    fields = await _ordered_fields(db, app.id, conn.id)
+    return _conn_response(app, conn, len(fields))
+
+
+def _overlay_mapping(headers: List[str], fields: list) -> List[MappedColumn]:
+    saved = {f.name: f for f in fields}
+    out = []
+    for h in headers:
+        f = saved.get(h)
+        slot = f.field_type if f and f.field_type in leadcapture.LEAD_SLOTS else "ignore"
+        out.append(MappedColumn(header=h, slot=slot, required=bool(f.required) if f else True))
+    return out
+
+
+@router.get("/{app_id}/sheets/{conn_id}/columns", response_model=ConnColumnsResult)
+async def get_sheet_columns(
+    app_id: UUID,
+    conn_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Sheet tabs + top-row headers (via the client), overlaid with the mapping."""
+    app = await _load_app(db, user, app_id)
+    conn = await _load_conn(db, user, app, conn_id)
+    key = _require_key(app)
+    try:
+        info = await get_spreadsheet(key, conn.spreadsheet_id)
+    except SheetsError as exc:
+        return ConnColumnsResult(columns=[], tabs=[], active_tab=conn.tab_name, error=str(exc))
+    tabs = info.get("tabs", [])
+    if conn.tab_name not in tabs:
+        conn.tab_name = tabs[0] if tabs else conn.tab_name
+        try:
+            await db.commit()
+        except Exception:  # noqa: BLE001
+            await db.rollback()
+    if not conn.tab_name:
+        return ConnColumnsResult(columns=[], tabs=tabs, active_tab=None, error="The spreadsheet has no tabs.")
+    try:
+        headers = await get_headers(key, conn.spreadsheet_id, conn.tab_name)
+    except SheetsError as exc:
+        return ConnColumnsResult(columns=[], tabs=tabs, active_tab=conn.tab_name, error=str(exc))
+    fields = await _ordered_fields(db, app.id, conn.id)
+    return ConnColumnsResult(
+        columns=_overlay_mapping(headers, fields),
+        tabs=tabs,
+        active_tab=conn.tab_name,
+        error="",
+    )
+
+
+@router.put("/{app_id}/sheets/{conn_id}/mapping", response_model=ConnColumnsResult)
+async def update_sheet_mapping(
+    app_id: UUID,
+    conn_id: UUID,
+    payload: ConnMappingUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Save the whole column→AI-output mapping for one sheet in a single call."""
+    app = await _load_app(db, user, app_id)
+    conn = await _load_conn(db, user, app, conn_id)
+    existing = (
+        await db.execute(
+            select(LeadField).where(
+                LeadField.app_id == app.id,
+                LeadField.sheet_connection_id == conn.id,
+            )
         )
-    return FormQuestionsResult(
-        questions=questions,
-        suggested=suggested,
-        error=res.get("error", ""),
+    ).scalars().all()
+    for row in existing:
+        await db.delete(row)
+    seen = set()
+    for pos, item in enumerate(payload.mappings[:50]):
+        header = (item.header or "").strip()
+        if not header or header.lower() in seen:
+            continue
+        seen.add(header.lower())
+        db.add(LeadField(
+            app_id=app.id,
+            sheet_connection_id=conn.id,
+            name=header[:100],
+            field_type=item.slot,
+            required=bool(item.required),
+            position=pos,
+        ))
+    await db.commit()
+    fields = await _ordered_fields(db, app.id, conn.id)
+    return ConnColumnsResult(
+        columns=_overlay_mapping([f.name for f in fields], fields),
+        tabs=[],
+        active_tab=conn.tab_name,
+        error="",
     )
 
 

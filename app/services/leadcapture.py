@@ -8,27 +8,22 @@ around the query endpoint: toggle OFF (the default) short-circuits to ``""``
 with zero extra LLM calls, and ANY internal error returns ``""`` so the
 visitor always gets the normal RAG answer.
 
-How a row reaches Google Sheets with no server-side Google credentials: the
-company links a Google Form to their Sheet (Sheet → Tools → "Create a new
-form") and pastes the Form link in the console. Completed leads are submitted
-to the Form's ``formResponse`` endpoint over plain HTTPS — responses land as
-Sheet rows automatically. (Direct Sheets-API writes are impossible with just
-a public Sheet URL + API key: Google requires OAuth for writes. Reads of the
-public Sheet for the connection check need no key at all.)
+How a row reaches Google Sheets: the company pastes a service-account JSON key
+once (stored on the app row until removed) and shares their sheet with the
+account's email as Editor. Completed leads are appended straight into the
+saved sheet + tab via the authenticated Sheets API (:mod:`app.services.sheets`),
+in the saved column order. No Form, no scraping, no per-lead credentials.
 """
 
-import csv
-import io
 import json
 import logging
 import re
 from typing import Any, Dict, List, Optional
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import App, Lead, LeadField, Message
+from app.models import App, Lead, LeadField, Message, SheetConnection
 from app.services.generation import generate_answer
 
 logger = logging.getLogger(__name__)
@@ -129,23 +124,6 @@ def extract_sheet_id(url: str) -> Optional[str]:
         return m.group(1)
     m = re.search(r"[?&]id=([a-zA-Z0-9\-_]{10,})", url)
     return m.group(1) if m else None
-
-
-def form_response_url(form_url: str) -> Optional[str]:
-    """Normalize a pasted Google Form link to its ``formResponse`` submit URL."""
-    if not form_url:
-        return None
-    url = form_url.strip()
-    if "docs.google.com/forms" not in url:
-        return None
-    url = url.split("?")[0]
-    if url.endswith("/formResponse"):
-        return url
-    if "/viewform" in url:
-        return url.replace("/viewform", "/formResponse")
-    if url.rstrip("/").endswith("/edit"):
-        return None  # Editor link — the company must paste the responder link.
-    return url.rstrip("/") + "/formResponse"
 
 
 def followup_question_for(field_name: str, field_type: str) -> str:
@@ -269,211 +247,29 @@ async def extract_slots(
     return found
 
 
-async def submit_lead_to_sheet(
-    form_url: str, entry_map: Dict[str, str], data: Dict[str, str]
+async def append_lead_to_sheet(
+    key_json: str,
+    spreadsheet_id: str,
+    tab: str,
+    headers: List[str],
+    data: Dict[str, str],
 ) -> bool:
-    """POST one lead as a Google Form response (= one Sheet row). No auth.
+    """Append one collected lead as a row via the authenticated Sheets client.
 
-    ``entry_map`` maps field names to Form ``entry.<digits>`` IDs;
-    ``data`` maps field names to collected values. Returns True on HTTP 2xx.
+    Values follow ``headers`` order (the saved column mapping); unmapped
+    columns are written empty. Returns True on success, False on ANY failure
+    (sharing revoked, quota, network) — a failed write must never break chat.
     """
-    submit_url = form_response_url(form_url)
-    if not submit_url:
-        return False
-    payload = {
-        entry_id: data[name]
-        for name, entry_id in entry_map.items()
-        if entry_id and data.get(name)
-    }
-    if not payload:
-        return False
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(submit_url, data=payload)
-        return 200 <= resp.status_code < 300
+        from app.services.sheets import append_row
+
+        values = [(data.get(h) or "") for h in headers]
+        if not any(v.strip() for v in values):
+            return False
+        return await append_row(key_json, spreadsheet_id, tab, values)
     except Exception as exc:  # noqa: BLE001 — sheet outage must not break chat
-        logger.warning("Lead sheet submit failed: %s", exc)
+        logger.warning("Lead sheet append failed: %s", exc)
         return False
-
-
-async def test_sheet_connection(
-    sheet_url: Optional[str] = None, form_url: Optional[str] = None
-) -> Dict[str, Any]:
-    """Read-only reachability check for the pasted Sheet/Form links. No writes."""
-    result: Dict[str, Any] = {
-        "sheet_reachable": False,
-        "form_reachable": False,
-        "message": "",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            if sheet_url and extract_sheet_id(sheet_url):
-                try:
-                    r = await client.get(sheet_url)
-                    result["sheet_reachable"] = r.status_code < 500
-                except Exception:  # noqa: BLE001
-                    result["sheet_reachable"] = False
-            elif sheet_url:
-                result["message"] = "That doesn't look like a Google Sheet link. "
-            if form_url and form_response_url(form_url):
-                try:
-                    view = form_url if "formResponse" not in form_url else form_url.replace(
-                        "/formResponse", "/viewform"
-                    )
-                    r = await client.get(view)
-                    result["form_reachable"] = r.status_code < 500
-                except Exception:  # noqa: BLE001
-                    result["form_reachable"] = False
-            elif form_url:
-                result["message"] += "That doesn't look like a Google Form responder link (open the Form → Send → copy the link)."
-    except Exception as exc:  # noqa: BLE001
-        result["message"] += f"Connection check failed: {exc}"
-    if not result["message"]:
-        if result["sheet_reachable"] or result["form_reachable"]:
-            result["message"] = "Links look reachable."
-        else:
-            result["message"] = "Neither link could be reached. Paste the Sheet link and the linked Form's responder link."
-    return result
-
-
-def parse_sheet_header_csv(first_chunk: str, max_columns: int = 50) -> List[str]:
-    """Parse the first CSV line into cleaned header names (pure, testable)."""
-    line = (first_chunk or "").splitlines()
-    if not line:
-        return []
-    try:
-        row = next(csv.reader([line[0]]))
-    except Exception:  # noqa: BLE001
-        return []
-    headers = [c.strip() for c in row if c and c.strip()]
-    return headers[:max_columns]
-
-
-async def fetch_sheet_headers(sheet_url: str) -> Dict[str, Any]:
-    """Read ONLY the top (header) row of the first tab of a shared Sheet.
-
-    Keyless: uses the CSV export endpoint, which works for any sheet shared
-    as "Anyone with the link can view". Streams and keeps just the first
-    line — big sheets cost almost nothing. Returns
-    ``{"columns": [...], "error": ""}``; error is human-readable for the UI.
-    """
-    out: Dict[str, Any] = {"columns": [], "error": ""}
-    sheet_id = extract_sheet_id(sheet_url or "")
-    if not sheet_id:
-        out["error"] = "That doesn't look like a Google Sheet link."
-        return out
-    export_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid=0"
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            async with client.stream("GET", export_url) as resp:
-                if resp.status_code in (401, 403):
-                    out["error"] = (
-                        "Google refused access — open the sheet's Share settings "
-                        "and set 'Anyone with the link can view', then retry."
-                    )
-                    return out
-                if resp.status_code == 404:
-                    out["error"] = "Sheet not found — check the pasted link."
-                    return out
-                if resp.status_code >= 400:
-                    out["error"] = f"Google returned HTTP {resp.status_code} — check the link and sharing."
-                    return out
-                first = ""
-                async for chunk in resp.aiter_text():
-                    first += chunk
-                    if "\n" in first or len(first) > 65536:
-                        break
-    except Exception as exc:  # noqa: BLE001
-        out["error"] = f"Could not reach Google Sheets: {exc}"
-        return out
-    columns = parse_sheet_header_csv(first)
-    if not columns:
-        out["error"] = "The sheet's top row is empty — put the column names (Name, Phone, …) in row 1."
-        return out
-    out["columns"] = columns
-    return out
-
-
-def parse_form_questions(form_html: str) -> List[Dict[str, str]]:
-    """Best-effort extraction of ``[{entry_id, title}]`` from a Form page (pure).
-
-    Primary signal: ``name="entry.<digits>"`` inputs carrying an aria-label
-    (server-rendered for accessibility). Fallback: ``data-params`` blobs that
-    embed the numeric id next to the question title. Anything unparsed is
-    simply missed — the UI always offers a manual entry-id override.
-    """
-    found: Dict[str, str] = {}
-    html = form_html or ""
-    for m in re.finditer(
-        r'<(?:input|textarea)[^>]*name="entry\.(\d+)"[^>]*aria-label="([^"]+)"',
-        html,
-    ):
-        found.setdefault(m.group(1), m.group(2).strip())
-    for m in re.finditer(
-        r'<(?:input|textarea)[^>]*aria-label="([^"]+)"[^>]*name="entry\.(\d+)"',
-        html,
-    ):
-        found.setdefault(m.group(2), m.group(1).strip())
-    for m in re.finditer(r'%\.\@\.\[(\d+),\s*\[\["((?:[^"\\]|\\.)+)"', html):
-        try:
-            title = bytes(m.group(2), "utf-8").decode("unicode_escape")
-        except Exception:  # noqa: BLE001
-            title = m.group(2)
-        found.setdefault(m.group(1), title.strip())
-    return [{"entry_id": eid, "title": title} for eid, title in found.items()]
-
-
-async def fetch_form_questions(form_url: str) -> Dict[str, Any]:
-    """Fetch a linked Form's questions for auto-linking (read-only, keyless)."""
-    out: Dict[str, Any] = {"questions": [], "error": ""}
-    submit_url = form_response_url(form_url or "")
-    if not submit_url:
-        out["error"] = "That doesn't look like a Google Form responder link (open the Form → Send → copy the link, not the edit link)."
-        return out
-    view_url = submit_url.replace("/formResponse", "/viewform")
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            resp = await client.get(view_url)
-        if resp.status_code >= 400:
-            out["error"] = f"The form couldn't be opened (HTTP {resp.status_code})."
-            return out
-    except Exception as exc:  # noqa: BLE001
-        out["error"] = f"Could not reach Google Forms: {exc}"
-        return out
-    out["questions"] = parse_form_questions(resp.text)
-    if not out["questions"]:
-        out["error"] = "Opened the form but couldn't detect its questions — map the entry ids manually (open the form, inspect a question: entry.<digits>)."
-    return out
-
-
-def _norm_label(text: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
-
-
-def suggest_mapping(
-    columns: List[str], questions: List[Dict[str, str]]
-) -> Dict[str, str]:
-    """Auto-link sheet columns → Form entry ids by title (pure, testable).
-
-    Exact normalized match wins; otherwise a contains-match either way.
-    Returns ``{column_header: entry_id}`` for confident matches only.
-    """
-    suggestions: Dict[str, str] = {}
-    normed = [(q["entry_id"], _norm_label(q.get("title", ""))) for q in questions]
-    for col in columns:
-        ncol = _norm_label(col)
-        if not ncol:
-            continue
-        exact = [eid for eid, nq in normed if nq and nq == ncol]
-        if len(exact) == 1:
-            suggestions[col] = exact[0]
-            continue
-        if exact:
-            continue  # ambiguous — let the human decide
-        contains = [eid for eid, nq in normed if nq and (ncol in nq or nq in ncol)]
-        if len(contains) == 1:
-            suggestions[col] = contains[0]
-    return suggestions
 
 
 async def apply_niche_template(    db: AsyncSession, app: App, niche: str
@@ -823,6 +619,39 @@ async def _assign_slots(
     return merged
 
 
+async def _submit_completed_lead(
+    app: App,
+    conn: Optional[SheetConnection],
+    fields: List[Any],
+    data: Dict[str, str],
+    lead: Lead,
+) -> None:
+    """Append a completed lead to the active sheet (at most once per lead).
+
+    No key, no active sheet, or submit cap reached ⇒ silently local-only.
+    Mutates ``lead`` (synced flag + counter); the caller commits.
+    """
+    if lead.sheet_row_synced or (lead.submit_count or 0) >= 2:
+        return
+    key_json = getattr(app, "google_sa_key", None)
+    if not conn or not key_json:
+        return
+    try:
+        ok = await append_lead_to_sheet(
+            key_json,
+            conn.spreadsheet_id,
+            conn.tab_name or "",
+            [f.name for f in fields],
+            data,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Lead sheet append failed: %s", exc)
+        ok = False
+    if ok:
+        lead.sheet_row_synced = True
+        lead.submit_count = (lead.submit_count or 0) + 1
+
+
 async def maybe_append_lead_followup(
     db: AsyncSession,
     app: App,
@@ -840,11 +669,13 @@ async def maybe_append_lead_followup(
       only for complex messages (multi-value, questions, long text) — and
       only while the toggle is ON, a session exists, and the lead is
       incomplete. Nothing here runs when the toggle is OFF.
-    * Rows are sent once per session (``sheet_row_synced`` + ``submit_count``
-      cap of 2: initial save + one correction). After completion, chit-chat
-      is ignored; a message carrying genuinely different data (another
-      product/name) starts ONE new lead row instead of spamming — capped at
-      3 completed leads per session.
+    * Rows are appended once per session to the app's ACTIVE sheet connection
+      (``apps.lead_connection_id``) via the authenticated Sheets client, in
+      the saved column order (submit cap 2: initial + correction). No key, no
+      active sheet, or no mapping ⇒ local-only (CSV still works). After
+      completion, chit-chat is ignored; a message carrying genuinely different
+      data (another product/name) starts ONE new lead row instead of
+      spamming — capped at 3 completed leads per session.
 
     Returns ``""`` (no-op) on ANY internal error. Never raises.
     """
@@ -853,13 +684,40 @@ async def maybe_append_lead_followup(
             return ""
         if not session_id:
             return ""  # Stateless requests can't be tracked per visitor.
-        fields = (
-            await db.execute(
-                select(LeadField)
-                .where(LeadField.app_id == app.id)
-                .order_by(LeadField.position, LeadField.name)
-            )
-        ).scalars().all()
+        conn = None
+        conn_id = getattr(app, "lead_connection_id", None)
+        if conn_id:
+            try:
+                maybe_conn = await db.get(SheetConnection, conn_id)
+            except Exception:  # noqa: BLE001
+                maybe_conn = None
+            if maybe_conn is not None and str(maybe_conn.app_id) == str(app.id):
+                conn = maybe_conn
+            else:
+                return ""  # Active sheet was deleted — pause collection safely.
+        if conn is not None:
+            fields = (
+                await db.execute(
+                    select(LeadField)
+                    .where(
+                        LeadField.app_id == app.id,
+                        LeadField.sheet_connection_id == conn.id,
+                    )
+                    .order_by(LeadField.position, LeadField.name)
+                )
+            ).scalars().all()
+        else:
+            # No active sheet: legacy app-level fields, local-only capture.
+            fields = (
+                await db.execute(
+                    select(LeadField)
+                    .where(
+                        LeadField.app_id == app.id,
+                        LeadField.sheet_connection_id.is_(None),
+                    )
+                    .order_by(LeadField.position, LeadField.name)
+                )
+            ).scalars().all()
         if not fields:
             return ""
         by_name = {f.name: f for f in fields}
@@ -947,13 +805,11 @@ async def maybe_append_lead_followup(
                 elif (
                     not latest.sheet_row_synced
                     and (latest.submit_count or 0) == 0
-                    and getattr(app, "lead_form_url", None)
                 ):
-                    # Late sync: form link was added after the save. One attempt.
-                    entry_map = {f.name: (f.form_entry_id or "") for f in fields}
-                    if await submit_lead_to_sheet(app.lead_form_url, entry_map, stored):
-                        latest.sheet_row_synced = True
-                        latest.submit_count = 1
+                    # Late sync: key/sheet was connected after the save.
+                    # One attempt only.
+                    await _submit_completed_lead(app, conn, fields, stored, latest)
+                    if latest.sheet_row_synced:
                         await db.commit()
             if lead is None:
                 return ""  # Chit-chat or identical repeat — never resend.
@@ -1018,17 +874,7 @@ async def maybe_append_lead_followup(
                 "",
             )
             saved_bit = f"Thanks {suffix_name}! " if suffix_name else "Thanks! "
-            if (
-                not lead.sheet_row_synced
-                and (lead.submit_count or 0) < 2
-                and getattr(app, "lead_form_url", None)
-            ):
-                entry_map = {
-                    f.name: (f.form_entry_id or "") for f in fields
-                }
-                if await submit_lead_to_sheet(app.lead_form_url, entry_map, data):
-                    lead.sheet_row_synced = True
-                    lead.submit_count = (lead.submit_count or 0) + 1
+            await _submit_completed_lead(app, conn, fields, data, lead)
             await db.commit()
             return f"\n\n{saved_bit}Your details have been saved ✅"
         lead.pending_slot = missing[0].name

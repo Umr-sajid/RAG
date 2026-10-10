@@ -39,18 +39,6 @@ def test_extract_sheet_id():
     assert leadcapture.extract_sheet_id(None) is None
 
 
-def test_form_response_url():
-    assert leadcapture.form_response_url(
-        "https://docs.google.com/forms/d/e/1FAIpQLSfABC/viewform"
-    ) == "https://docs.google.com/forms/d/e/1FAIpQLSfABC/formResponse"
-    assert leadcapture.form_response_url(
-        "https://docs.google.com/forms/d/e/1FAIpQLSfABC/formResponse"
-    ) == "https://docs.google.com/forms/d/e/1FAIpQLSfABC/formResponse"
-    assert leadcapture.form_response_url("https://example.com/x") is None
-    assert leadcapture.form_response_url("https://docs.google.com/forms/d/ABC/edit") is None
-    assert leadcapture.form_response_url("") is None
-
-
 def test_niche_templates_cover_all_niches():
     for niche in ("ecommerce", "appointment", "real_estate", "gym", "restaurant", "generic"):
         assert niche in leadcapture.NICHE_TEMPLATES, niche
@@ -130,58 +118,58 @@ def test_slot_followup_phrasing():
     assert leadcapture.followup_question_for("Anything", "text")
 
 
-def test_parse_sheet_header_csv():
-    assert leadcapture.parse_sheet_header_csv("Name,Phone,Email\nAli,0300,x@y.com\n") == ["Name", "Phone", "Email"]
-    assert leadcapture.parse_sheet_header_csv('"Full Name","Phone Number"\n') == ["Full Name", "Phone Number"]
-    assert leadcapture.parse_sheet_header_csv("Name,,\n") == ["Name"]  # empties dropped
-    assert leadcapture.parse_sheet_header_csv("") == []
-    assert len(leadcapture.parse_sheet_header_csv(",".join(f"C{i}" for i in range(100)))) == 50  # capped
+def test_sheets_key_validation():
+    import sys
+    sys.path.insert(0, "/home/ubuntu/RAG-test")
+    from app.services.sheets import SheetsError, _quote_tab, parse_sa_key
+
+    good = '{"type": "service_account", "project_id": "p", "client_email": "a@b.iam.gserviceaccount.com", "private_key": "k"}'
+    info = parse_sa_key(good)
+    assert info["client_email"] == "a@b.iam.gserviceaccount.com"
+    for bad, needle in [
+        ("not json", "valid JSON"),
+        ('{"type": "oauth"}', "service-account key"),
+        ('{"type": "service_account"}', "client_email"),
+        ("", "valid JSON"),
+    ]:
+        try:
+            parse_sa_key(bad)
+            raise AssertionError(f"should reject: {bad!r}")
+        except ValueError as exc:
+            assert needle in str(exc)
+    assert _quote_tab("Sheet1") == "Sheet1"
+    assert _quote_tab("My Tab") == "'My Tab'"
+    assert _quote_tab("") == ""
 
 
-def test_parse_form_questions():
-    html = (
-        '<input type="text" name="entry.111" aria-label="Your Name">'
-        '<textarea name="entry.222" aria-label="Phone number"></textarea>'
-        '<input type="text" name="entry.333">'
-    )
-    qs = leadcapture.parse_form_questions(html)
-    by_id = {q["entry_id"]: q["title"] for q in qs}
-    assert by_id["111"] == "Your Name"
-    assert by_id["222"] == "Phone number"
-    assert "333" not in by_id  # no label, no title
-    assert leadcapture.parse_form_questions("") == []
+def test_append_lead_builds_ordered_row(monkeypatch):
+    import sys
+    sys.path.insert(0, "/home/ubuntu/RAG-test")
+    from app.services import sheets
 
+    calls = {}
 
-def test_suggest_mapping():
-    cols = ["Name", "Phone Number", "Email", "Product", "Notes"]
-    qs = [
-        {"entry_id": "1", "title": "Name"},
-        {"entry_id": "2", "title": "Phone"},
-        {"entry_id": "3", "title": "Email address"},
-        {"entry_id": "4", "title": "Which product?"},
-        {"entry_id": "5", "title": "Unrelated question"},
-    ]
-    s = leadcapture.suggest_mapping(cols, qs)
-    assert s["Name"] == "1"
-    assert s["Phone Number"] == "2"  # contains-match
-    assert s["Email"] == "3"
-    assert s["Product"] == "4"
-    assert "Notes" not in s
-    # ambiguous duplicates are skipped, not guessed
-    amb = leadcapture.suggest_mapping(["Phone"], [
-        {"entry_id": "1", "title": "Phone"}, {"entry_id": "2", "title": "Phone"},
-    ])
-    assert amb == {}
+    async def fake_append(key_json, spreadsheet_id, tab, values):
+        calls.update(key=key_json, sid=spreadsheet_id, tab=tab, values=values)
+        return True
 
+    monkeypatch.setattr(sheets, "append_row", fake_append)
 
-def test_fetch_sheet_headers_bad_link():
-    res = run(leadcapture.fetch_sheet_headers("not a sheet link"))
-    assert res["columns"] == [] and "Sheet link" in res["error"]
+    async def go():
+        return await leadcapture.append_lead_to_sheet(
+            "KEY", "SID", "Orders",
+            ["Name", "Phone", "Ignored"],
+            {"Name": "Sara", "Phone": "0300"},
+        )
 
+    assert run(go()) is True
+    assert calls["values"] == ["Sara", "0300", ""]
+    assert calls["tab"] == "Orders"
 
-def test_fetch_form_questions_bad_link():
-    res = run(leadcapture.fetch_form_questions("https://example.com/nope"))
-    assert res["questions"] == [] and "Form" in res["error"]
+    async def go_empty():
+        return await leadcapture.append_lead_to_sheet("KEY", "SID", "Orders", ["Name"], {})
+
+    assert run(go_empty()) is False  # nothing to write
 
 
 def test_greeting_like():

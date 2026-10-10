@@ -302,6 +302,31 @@ async def lifespan(app: FastAPI):
             await conn.execute(text(
                 "ALTER TABLE leads ADD COLUMN IF NOT EXISTS submit_count INT DEFAULT 0"
             ))
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS sheet_connections (
+                    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    app_id           UUID NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+                    label            VARCHAR(100) DEFAULT 'Sheet' NOT NULL,
+                    spreadsheet_id   VARCHAR(100) NOT NULL,
+                    spreadsheet_url  VARCHAR(1000),
+                    spreadsheet_title VARCHAR(255),
+                    tab_name         VARCHAR(255),
+                    created_at       TIMESTAMPTZ DEFAULT now(),
+                    updated_at       TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_sheet_conns_app ON sheet_connections(app_id)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE lead_fields ADD COLUMN IF NOT EXISTS sheet_connection_id UUID REFERENCES sheet_connections(id) ON DELETE CASCADE"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS google_sa_key TEXT"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS lead_connection_id UUID REFERENCES sheet_connections(id) ON DELETE SET NULL"
+            ))
         logger.info("lead capture tables + apps lead columns ready.")
     except Exception as e:
         logger.warning("Could not ensure lead capture schema: %s", e)
