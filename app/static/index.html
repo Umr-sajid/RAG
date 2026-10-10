@@ -2600,7 +2600,7 @@ $("btnCopyWebhook").onclick = () => {
 /* ---------------- data output (sheet-driven mapping) ---------------- */
 let leadCfg = null;   // saved server config {enabled, sheet_url, form_url, fields[]}
 let leadCols = [];    // working rows [{header, slot, required, entry_id}]
-const LEAD_SLOT_OPTS = [["ignore", "Ignore — skip"], ["name", "Name"], ["phone", "Phone"], ["email", "Email"], ["product", "Product"], ["service", "Service"], ["appointment_time", "Appointment time"], ["date", "Date"], ["quantity", "Quantity"], ["note", "Note"]];
+const LEAD_SLOT_OPTS = [["ignore", "Ignore — skip"], ["name", "Name"], ["phone", "Phone"], ["email", "Email"], ["order_id", "Order ID"], ["generic_id", "ID (general)"], ["product", "Product"], ["service", "Service"], ["appointment_time", "Appointment time"], ["date", "Date"], ["quantity", "Quantity"], ["note", "Note"]];
 function applyLeadToggleUI(on) {
   $("leadSwitch").checked = !!on;
   $("leadSwitch").disabled = false;
@@ -2655,8 +2655,10 @@ function guessLeadSlot(h) {
   const n = (h || "").toLowerCase();
   if (/phone|mobile|tel|whatsapp/.test(n)) return "phone";
   if (/mail/.test(n)) return "email";
+  if (/order\s*(id|no|number|#)|orderid|ord-/.test(n)) return "order_id";
+  if (/\bid\b|cnic|reference|customer id|booking id|account no/.test(n)) return "generic_id";
   if (/name/.test(n)) return "name";
-  if (/product|item|order/.test(n)) return "product";
+  if (/product|item/.test(n)) return "product";
   if (/service/.test(n)) return "service";
   if (/time|slot|appointment|booking|reservation|schedule/.test(n)) return "appointment_time";
   if (/date|day/.test(n)) return "date";

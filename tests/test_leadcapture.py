@@ -270,3 +270,80 @@ def test_match_correction_slot():
 def test_clarification_question():
     q = leadcapture._clarification_question(_mkfields())
     assert "Name" in q and "Phone" in q and "Product" in q
+
+
+def test_order_and_generic_id_slots():
+    assert "order" in leadcapture.followup_question_for("Order ID", "order_id").lower()
+    q = leadcapture.followup_question_for("Customer ID", "generic_id")
+    assert q and "id" in q.lower()
+    assert leadcapture._clean_direct_answer("my order id is ORD-123", "order_id") == "ORD-123"
+    assert leadcapture._clean_direct_answer("Order #12345", "order_id") == "#12345"
+    assert leadcapture._clean_direct_answer("my id is 42", "generic_id") == "42"
+    assert "order_id" in leadcapture.LEAD_SLOTS and "generic_id" in leadcapture.LEAD_SLOTS
+
+
+def test_mapping_schema_accepts_new_slots():
+    import sys
+    sys.path.insert(0, "/home/ubuntu/RAG-test")
+    from app.schemas import LeadMappingItem
+    assert LeadMappingItem(header="Order ID", slot="order_id").slot == "order_id"
+    assert LeadMappingItem(header="CNIC", slot="generic_id").slot == "generic_id"
+
+
+def test_other_slot_mention_routes_to_llm(monkeypatch):
+    async def fake_generate_answer(**kwargs):
+        return {"answer": '{"Customer": "Sara", "Order": "ORD-5"}', "tokens_in": 1, "tokens_out": 1}
+
+    monkeypatch.setattr(leadcapture, "generate_answer", fake_generate_answer)
+
+    class F:
+        def __init__(self, name, field_type):
+            self.name = name
+            self.field_type = field_type
+
+    by = {"Customer": F("Customer", "name"), "Order": F("Order", "order_id")}
+    specs = [
+        {"name": "Customer", "field_type": "name"},
+        {"name": "Order", "field_type": "order_id"},
+    ]
+    # labeled data for another slot -> LLM split, never stuffed whole into Name
+    got = run(leadcapture._assign_slots(
+        "Sara, my order id is ORD-5", specs, by, "Customer"))
+    assert got == {"Customer": "Sara", "Order": "ORD-5"}
+    # pure answer still free (LLM would raise)
+    def boom(**kwargs):
+        raise AssertionError("must stay free")
+
+    monkeypatch.setattr(leadcapture, "generate_answer", boom)
+    got = run(leadcapture._assign_slots("Sara", specs, by, "Customer"))
+    assert got == {"Customer": "Sara"}
+
+
+def test_split_assign_multi_value_free(monkeypatch):
+    def boom(**kwargs):
+        raise AssertionError("split must resolve without LLM")
+
+    monkeypatch.setattr(leadcapture, "generate_answer", boom)
+
+    class F:
+        def __init__(self, name, field_type):
+            self.name = name
+            self.field_type = field_type
+
+    by = {
+        "Customer": F("Customer", "name"),
+        "Mobile": F("Mobile", "phone"),
+        "Order": F("Order", "order_id"),
+    }
+    specs = [
+        {"name": "Customer", "field_type": "name"},
+        {"name": "Mobile", "field_type": "phone"},
+        {"name": "Order", "field_type": "order_id"},
+    ]
+    got, residue = leadcapture._split_assign(
+        "Sara, my order id is ORD-88231", specs, by, "Customer")
+    assert not residue
+    assert got == {"Order": "ORD-88231", "Customer": "Sara"}
+    # prose never lands in slots
+    assert leadcapture._segment_slot_match("many thanks", by) is None
+    assert leadcapture._segment_slot_match("call 03001234567", by) == ("Mobile", "03001234567")

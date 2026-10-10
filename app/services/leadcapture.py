@@ -40,12 +40,14 @@ LEAD_FIELD_TYPES = frozenset(
 # AI-output slots a sheet column can be mapped to (n8n-style). The bot
 # collects one value per mapped slot conversationally; "Ignore" (handled
 # client-side by omitting the column) means the column is skipped.
-LEAD_SLOTS = ("name", "phone", "email", "product", "service", "appointment_time", "date", "quantity", "note")
+LEAD_SLOTS = ("name", "phone", "email", "order_id", "generic_id", "product", "service", "appointment_time", "date", "quantity", "note")
 
 LEAD_SLOT_LABELS = {
     "name": "Name",
     "phone": "Phone",
     "email": "Email",
+    "order_id": "Order ID",
+    "generic_id": "ID (general)",
     "product": "Product",
     "service": "Service",
     "appointment_time": "Appointment time",
@@ -159,6 +161,10 @@ def followup_question_for(field_name: str, field_type: str) -> str:
         return "What's the best phone number to reach you?"
     if slot == "email":
         return "And your email address?"
+    if slot == "order_id":
+        return "What's your order ID?"
+    if slot == "generic_id":
+        return "Could you please share your ID?"
     if slot == "name":
         return "May I have your name please?"
     if slot == "product":
@@ -507,7 +513,9 @@ _SLOT_WORDS = {
     "name": ["name"],
     "phone": ["phone", "mobile", "number", "tel", "contact", "whatsapp"],
     "email": ["email", "e-mail", "mail"],
-    "product": ["product", "item", "order", "buy", "purchase"],
+    "order_id": ["order id", "order number", "order no", "order#", "ord-", "order"],
+    "generic_id": ["cnic", "reference", "customer id", "booking id", "account number", " id "],
+    "product": ["product", "item", "buy", "purchase"],
     "service": ["service"],
     "appointment_time": ["time", "slot", "appointment", "booking", "reservation", "schedule", "timing"],
     "date": ["date", "day"],
@@ -584,12 +592,38 @@ def _is_greeting_like(text: str) -> bool:
     return bool((text or "").strip()) and bool(_GREETING_LIKE_RE.match((text or "").strip()))
 
 
-def _is_simple_answer(text: str, pending_slot: str, fast: Dict[str, str]) -> bool:
+def _mentions_other_slot(
+    text: str, pending_slot: str, by_name: Dict[str, Any]
+) -> bool:
+    """True when the reply explicitly names data for a DIFFERENT slot.
+
+    "Sara, my order id is X" while Name is pending must go to the LLM —
+    otherwise the whole sentence lands in Name. Purely local: zero tokens.
+    """
+    t = (text or "").lower()
+    for name, f in by_name.items():
+        slot = (f.field_type or "")
+        if slot == (pending_slot or ""):
+            continue
+        header = (name or "").strip().lower()
+        if len(header) >= 4 and header in t:
+            return True
+        if any(w in t for w in _SLOT_WORDS.get(slot.lower(), [])):
+            return True
+    return False
+
+
+def _is_simple_answer(
+    text: str,
+    pending_slot: str,
+    fast: Dict[str, str],
+    by_name: Optional[Dict[str, Any]] = None,
+) -> bool:
     """True when the reply is most likely a direct answer to the asked slot.
 
-    Short, no question marks — and no phone/email belonging to a DIFFERENT
-    slot (that signals a multi-value message, which needs the LLM path).
-    Purely local: zero tokens.
+    Short, no question marks, no phone/email belonging to a different slot,
+    and no labeled data for another slot (that signals a multi-value message,
+    which needs the LLM path). Purely local: zero tokens.
     """
     t = (text or "").strip()
     if not t or len(t) > 300 or "?" in t:
@@ -600,6 +634,8 @@ def _is_simple_answer(text: str, pending_slot: str, fast: Dict[str, str]) -> boo
         return False
     foreign = [s for s in ("phone", "email") if s in fast and s != (pending_slot or "")]
     if foreign:
+        return False
+    if by_name and _mentions_other_slot(t, pending_slot, by_name):
         return False
     return True
 
@@ -631,6 +667,14 @@ def _clean_direct_answer(text: str, slot: str) -> str:
             t,
             flags=re.IGNORECASE,
         )
+    elif slot in ("order_id", "generic_id"):
+        t = re.sub(
+            r"^((my\s+)?(order\s*(id|number|no|#)?|id|reference|cnic)\s+"
+            r"(is\s+)?|it'?s\s+|this is\s+)",
+            "",
+            t,
+            flags=re.IGNORECASE,
+        )
     elif slot in ("appointment_time", "date", "quantity"):
         t = re.sub(
             r"^((my|the|preferred)\s+\w+\s+is|it'?s)\s+", "", t, flags=re.IGNORECASE
@@ -639,6 +683,100 @@ def _clean_direct_answer(text: str, slot: str) -> str:
     if not t or _is_greeting_like(t):
         return ""
     return t[:500]
+
+
+_SEG_SPLIT_RE = re.compile(r"\s*(?:,|;|\band\b)\s*", re.IGNORECASE)
+_DAY_WORDS = (
+    "monday tuesday wednesday thursday friday saturday sunday today "
+    "tomorrow tonight morning evening afternoon weekend"
+).split()
+_NUMBER_WORDS = (
+    "one two three four five six seven eight nine ten eleven twelve"
+).split()
+
+
+def _segment_slot_match(seg: str, by_name: Dict[str, Any]) -> Optional[tuple]:
+    """Match ONE comma/and-separated segment to (header, value) or None (pure).
+
+    Label-led segments ("my order id is X", "name: Sara") map deterministically;
+    date/time/quantity matches additionally require a digit or day/number word
+    so prose ("many thanks") never lands in a slot. Free: zero tokens.
+    """
+    s = seg.strip().strip("\"'").strip()
+    if not s:
+        return None
+    pm = re.search(r"\+?\d[\d\s\-()]{6,}\d", s)
+    em = re.search(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", s)
+    for name, f in by_name.items():
+        slot = (f.field_type or "").lower()
+        if slot == "phone" and pm and is_valid_phone(pm.group(0)):
+            return (name, pm.group(0).strip())
+        if slot == "email" and em:
+            return (name, em.group(0))
+    for name, f in by_name.items():
+        slot = (f.field_type or "").lower()
+        words = sorted(
+            set([(name or "").lower()] + _SLOT_WORDS.get(slot, [])),
+            key=len,
+            reverse=True,
+        )
+        for w in words:
+            if len(w) < 3:
+                continue
+            m = re.match(
+                r"^(?:my\s+|the\s+)?" + re.escape(w) + r"\s*(?:is\s+|:|-)?\s*(.+)$",
+                s,
+                flags=re.IGNORECASE,
+            )
+            if not m or not m.group(1).strip():
+                continue
+            val = _clean_direct_answer(m.group(1), slot) or m.group(1).strip()[:500]
+            if slot in ("date", "appointment_time"):
+                blob = val.lower()
+                if not (re.search(r"\d", blob) or any(d in blob for d in _DAY_WORDS)):
+                    continue
+            if slot == "quantity":
+                blob = val.lower()
+                if not (re.search(r"\d", blob) or any(n in blob for n in _NUMBER_WORDS)):
+                    continue
+            if val:
+                return (name, val)
+    return None
+
+
+def _split_assign(
+    text: str,
+    specs: List[Dict[str, Any]],
+    by_name: Dict[str, Any],
+    pending_name: Optional[str],
+) -> tuple:
+    """Deterministic multi-value split (free). Returns (assigned, has_residue).
+
+    "Sara, my order id is ORD-5" → both halves mapped, no LLM. A single
+    leftover goes to the pending slot; anything else left means residue and
+    the caller falls back to the LLM (merged over these, never losing them).
+    """
+    segs = [s for s in _SEG_SPLIT_RE.split(text or "") if s.strip()]
+    if len(segs) < 2:
+        return {}, True
+    assigned: Dict[str, str] = {}
+    leftovers: List[str] = []
+    for seg in segs:
+        hit = _segment_slot_match(seg, by_name)
+        if hit:
+            assigned.setdefault(hit[0], hit[1])
+        else:
+            leftovers.append(seg)
+    residue = True
+    if not leftovers:
+        residue = False
+    elif len(leftovers) == 1 and pending_name and pending_name not in assigned:
+        f = by_name.get(pending_name)
+        v = _clean_direct_answer(leftovers[0], f.field_type) if f else ""
+        if v:
+            assigned[pending_name] = v
+            residue = False
+    return assigned, residue
 
 
 async def _assign_slots(
@@ -661,7 +799,7 @@ async def _assign_slots(
     assigned: Dict[str, str] = {}
     fast = _regex_fast_path(text)
     pending = by_name.get(pending_header or "") if pending_header else None
-    if pending is not None and _is_simple_answer(text, pending.field_type, fast):
+    if pending is not None and _is_simple_answer(text, pending.field_type, fast, by_name):
         slot = pending.field_type
         if slot == "phone":
             value = fast.get("phone") or (text.strip() if is_valid_phone(text.strip()) else "")
@@ -672,7 +810,17 @@ async def _assign_slots(
         if value:
             assigned[pending.name] = value
         return assigned
-    return await extract_slots(text, specs, known=known)
+    # Complex message: deterministic segment split first (free); the LLM only
+    # handles residue, merged over the split so nothing found is ever lost.
+    split, residue = _split_assign(
+        text, specs, by_name, pending.name if pending else None
+    )
+    if not residue:
+        return split
+    llm = await extract_slots(text, specs, known=known)
+    merged = dict(split)
+    merged.update(llm)
+    return merged
 
 
 async def maybe_append_lead_followup(

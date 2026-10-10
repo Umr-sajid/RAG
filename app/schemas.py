@@ -610,7 +610,7 @@ class FormQuestionsResult(BaseModel):
 
 class LeadMappingItem(BaseModel):
     header: str = Field(..., min_length=1, max_length=100, description="Exact sheet column header this row maps")
-    slot: str = Field(..., pattern="^(name|phone|email|product|service|appointment_time|date|quantity|note)$", description="AI output the bot collects for this column")
+    slot: str = Field(..., pattern="^(name|phone|email|order_id|generic_id|product|service|appointment_time|date|quantity|note)$", description="AI output the bot collects for this column")
     required: bool = Field(default=True)
     form_entry_id: Optional[str] = Field(None, max_length=50, description="Form entry id for writes; auto-linked when possible")
 
