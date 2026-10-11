@@ -985,6 +985,9 @@
         <div class="hint">Share every sheet with this email as <b>Editor</b>.</div>
       </div>
       <label>Saved sheets</label>
+      <div class="row" style="align-items:center">
+        <select id="leadSheetSel" class="grow" title="Active sheet — new rows go here"></select>
+      </div>
       <div id="leadSheetsList"><div class="hint">No sheets yet — add one below.</div></div>
       <div class="row" style="margin-top:8px">
         <input type="text" id="leadNewSheetUrl" placeholder="Paste another Google Sheet link…" class="grow" style="font-size:11px" disabled>
@@ -1576,7 +1579,7 @@ async function deleteApp(id, name) {
           $("selMemory").style.display = "none";
           renderWebhook(null);
           leadCfg = null; leadKey = null; leadConns = []; leadConnId = null; leadCols = []; leadTabs = [];
-          $("leadSheetsList").innerHTML = ""; $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
+          $("leadSheetSel").innerHTML = ""; $("leadSheetsList").innerHTML = ""; $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
           $("appName").placeholder = "New app name, e.g. gym";
           $("btnRenameApp").style.display = "none";
           localStorage.removeItem("rag_app");
@@ -2630,6 +2633,10 @@ function applyLeadToggleUI(on) {
   $("leadSwitch").checked = !!on;
   $("leadSwitch").disabled = false;
   $("leadStatus").textContent = on ? "On — bot asks for the mapped data and saves rows." : "Off — nothing is asked or saved.";
+  // Setup controls (key, add-sheet) are always usable once an app is picked —
+  // they must never get stuck disabled. Only collection-dependent actions
+  // (save mapping, test row) need toggle ON + key connected.
+  for (const id of ["leadKeyText", "btnLeadKeySave", "leadNewSheetUrl", "btnLeadSheetAdd"]) $(id).disabled = false;
   const keyOn = !!(leadKey && leadKey.configured);
   $("btnLeadSaveMap").disabled = !(on && keyOn);
   $("btnLeadTest").disabled = !(on && keyOn);
@@ -2644,6 +2651,10 @@ function renderKey() {
 }
 function renderConns() {
   const box = $("leadSheetsList");
+  const sel = $("leadSheetSel");
+  sel.innerHTML = leadConns.length
+    ? leadConns.map(c => `<option value="${c.id}"${c.active ? " selected" : ""}>${esc(c.label)} — ${esc(c.spreadsheet_title || "Sheet")}${c.active ? " ✓" : ""}</option>`).join("")
+    : `<option value="">No sheets saved</option>`;
   if (!leadConns.length) { box.innerHTML = '<div class="hint">No sheets yet — add one below.</div>'; return; }
   box.innerHTML = leadConns.map(c => `
     <div class="row" data-conn="${c.id}" style="margin-top:6px;align-items:center">
@@ -2779,8 +2790,21 @@ $("btnLeadSheetAdd").onclick = async () => {
     toast("Sheet saved" + (c.active ? " and activated" : ""), "ok");
   } catch (e) { toast(e.message); }
 };
-$("leadSheetsList").addEventListener("click", async (ev) => {
-  const btn = ev.target.closest("button[data-act]");
+$("leadSheetSel").onchange = async () => {
+  if (!state.appId) return;
+  const id = $("leadSheetSel").value;
+  if (!id) return;
+  // Selecting a sheet makes it the ACTIVE receiver (saved server-side, so it
+  // survives dialog close) and opens its mapping.
+  try {
+    await api("/apps/" + state.appId + "/sheets/" + id + "/activate", { method: "POST" });
+    leadConns = await api("/apps/" + state.appId + "/sheets");
+    renderConns();
+    await selectConn(id, true);
+    updateLeadHint();
+  } catch (e) { toast(e.message); }
+};
+$("leadSheetsList").addEventListener("click", async (ev) => {  const btn = ev.target.closest("button[data-act]");
   if (!btn || !state.appId) return;
   const row = btn.closest("[data-conn]");
   const id = row && row.dataset.conn;
