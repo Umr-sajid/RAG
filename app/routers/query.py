@@ -156,6 +156,25 @@ _GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Personal-data cues in a question. When one appears — even on the first message
+# of a session — its answer is cached privately for that conversation instead of
+# in the shared per-app cache. Errs on the safe side: a false positive only
+# costs a little cache sharing, never correctness.
+_PERSONAL_QUERY_RE = re.compile(
+    r"(?:"
+    r"\b(?:"
+    r"my\s+(?:name|email|e-mail|phone|mobile|number|address|order|account|"
+    r"invoice|booking|appointment|password|details|info)|"
+    r"name\s+is|call\s+me|what(?:'s|\s+is)\s+my|"
+    r"remember\s+me|you\s+know\s+me"
+    r")\b"
+    r"|\b\d{6,}\b"
+    r"|[\w.+-]+@[\w.-]+\.\w+"
+    r"|\+?(?:\d[\s().-]*){9,}"
+    r")",
+    re.IGNORECASE,
+)
+
 # System prompt for greeting/smalltalk answers: warm, short, human — and never
 # referencing retrieval/sources since there is no context behind it.
 GREETING_SYSTEM_PROMPT = (
@@ -232,6 +251,28 @@ async def _load_conversation_history(
         "[Conversation history — recent exchanges, oldest first]\n"
         + "".join(lines)
     )
+
+
+async def _has_conversation_history(
+    db: AsyncSession, app_id: UUID, session_id: Optional[str]
+) -> bool:
+    """Cheap existence check used to decide the cache scope before answering.
+
+    Any prior message in this thread means the answer may be personalized, so
+    its cache entry must stay private to the session.
+    """
+    if not session_id:
+        return False
+    try:
+        res = await db.execute(
+            select(Message.id)
+            .where(Message.app_id == app_id, Message.session_id == session_id)
+            .limit(1)
+        )
+        return res.first() is not None
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Conversation history check failed for app %s: %s", app_id, e)
+        return True  # fail safe: treat as personalized → session-scoped cache
 
 
 def _with_memory_instruction(system_prompt: Optional[str], history: str) -> str:
@@ -390,49 +431,74 @@ async def _run_query_impl(
     store_cache = request.store_cache if request.store_cache is not None else app.cache_store_default
     history_pairs = request.history_pairs or app.history_pairs_default or CONVERSATION_HISTORY_PAIRS
 
+    # Cache scoping: an answer that may be personalized (the thread has prior
+    # messages, or the question itself carries personal data) is cached only
+    # for that session. Plain, history-free questions use the shared per-app
+    # cache. A personal question without a session id is never cached.
+    personal_query = bool(_PERSONAL_QUERY_RE.search(query_text))
+    has_history = False
+    if app.cache_enabled and (use_cache or store_cache):
+        has_history = await _has_conversation_history(db, app.id, request.session_id)
+    session_scope = has_history or personal_query
+    cache_readable = app.cache_enabled and use_cache and (not session_scope or bool(request.session_id))
+    cache_writable = app.cache_enabled and store_cache and (not session_scope or bool(request.session_id))
+
     # 1. Check Redis Cache — only if the app has caching enabled AND the request
     # explicitly asked to reuse cached answers (chat "use cached" on). No cache
     # read happens by default — fresh answers are always generated unless the
     # caller opts in with use_cache: true.
-    if app.cache_enabled and use_cache:
-        cached_payload = await get_cached_response(redis, str(app.id), query_text)
-        if cached_payload:
-            elapsed_ms = int((time.perf_counter() - start_time) * 1000)
-            if isinstance(cached_payload.get("usage"), dict):
-                cached_payload["usage"]["latency_ms"] = elapsed_ms
-                # A cached answer consumed no new tokens — report 0 so the chat
-                # badge and dashboard reflect the true cost of a cache hit.
-                cached_payload["usage"]["tokens_in"] = 0
-                cached_payload["usage"]["tokens_out"] = 0
+    cached_payload = None
+    if cache_readable:
+        if session_scope:
+            # Admin-authored custom answers are shared and authoritative; serve
+            # them even inside a personalized thread. Auto shared answers are
+            # never served here (they could miss the thread's context).
+            shared_payload = await get_cached_response(redis, str(app.id), query_text)
+            if shared_payload and shared_payload.get("custom"):
+                cached_payload = shared_payload
+            else:
+                cached_payload = await get_cached_response(
+                    redis, str(app.id), query_text, session_id=request.session_id
+                )
+        else:
+            cached_payload = await get_cached_response(redis, str(app.id), query_text)
+    if cached_payload:
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+        if isinstance(cached_payload.get("usage"), dict):
+            cached_payload["usage"]["latency_ms"] = elapsed_ms
+            # A cached answer consumed no new tokens — report 0 so the chat
+            # badge and dashboard reflect the true cost of a cache hit.
+            cached_payload["usage"]["tokens_in"] = 0
+            cached_payload["usage"]["tokens_out"] = 0
 
-            # Log cached query hit to usage_logs (zero tokens — nothing was generated)
-            log_entry = UsageLog(
-                app_id=app.id,
-                query=query_text,
-                mode=effective_mode,
-                tokens_in=0,
-                tokens_out=0,
-                latency_ms=elapsed_ms,
-                cache_hit=True,
-                retrieved_chunk_ids=[s["chunk_id"] for s in cached_payload.get("sources", [])],
-            )
-            db.add(log_entry)
-            db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], session_id=request.session_id, meta={"mode": effective_mode}))
-            db.add(Message(
-                app_id=app.id,
-                role="bot",
-                content=cached_payload.get("answer", ""),
-                sources=cached_payload.get("sources", []),
-                session_id=request.session_id,
-                meta={"cache_hit": True},
-            ))
-            await db.commit()
+        # Log cached query hit to usage_logs (zero tokens — nothing was generated)
+        log_entry = UsageLog(
+            app_id=app.id,
+            query=query_text,
+            mode=effective_mode,
+            tokens_in=0,
+            tokens_out=0,
+            latency_ms=elapsed_ms,
+            cache_hit=True,
+            retrieved_chunk_ids=[s["chunk_id"] for s in cached_payload.get("sources", [])],
+        )
+        db.add(log_entry)
+        db.add(Message(app_id=app.id, role="user", content=query_text, sources=[], session_id=request.session_id, meta={"mode": effective_mode}))
+        db.add(Message(
+            app_id=app.id,
+            role="bot",
+            content=cached_payload.get("answer", ""),
+            sources=cached_payload.get("sources", []),
+            session_id=request.session_id,
+            meta={"cache_hit": True},
+        ))
+        await db.commit()
 
-            # Cache hits cost zero tokens, but keep accounting exact anyway.
-            await record_usage(redis, app, owner, 0, 0)
+        # Cache hits cost zero tokens, but keep accounting exact anyway.
+        await record_usage(redis, app, owner, 0, 0)
 
-            cached_payload["cached"] = True
-            return cached_payload
+        cached_payload["cached"] = True
+        return cached_payload
 
     # Conversation memory: always feed the last few exchanges to the LLM so it
     # remembers what is going on in the chat (fresh questions get fresh context;
@@ -663,10 +729,11 @@ async def _run_query_impl(
 
     # 4. Cache result in Redis — only when the caller explicitly opted in to
     #    caching this question (chat "cache questions" on) AND the app has
-    #    caching enabled. Also never cache a refusal, a fallback, or an
-    #    "cannot be determined" reply: those aren't worth serving to everyone
-    #    for days, and a corrected answer must not be masked by a cached
-    #    low-quality one.
+    #    caching enabled. Personalized answers are written to the session-scoped
+    #    cache only; shared entries are always history-free. Also never cache a
+    #    refusal, a fallback, or a "cannot be determined" reply: those aren't
+    #    worth serving to everyone for days, and a corrected answer must not be
+    #    masked by a cached low-quality one.
     ttl = max(settings.DEFAULT_CACHE_TTL, settings.AUTO_CACHE_TTL_SECONDS)
     low_quality = (
         ("couldn't find anything" in answer.lower())
@@ -675,8 +742,19 @@ async def _run_query_impl(
         or answer.startswith("Here's the most relevant information I found")
         or not answer.strip()
     )
-    if not low_quality and app.cache_enabled and store_cache:
-        await set_cached_response(redis, str(app.id), query_text, response_obj.model_dump(mode="json"), ttl=ttl)
+    if not low_quality and cache_writable:
+        payload = response_obj.model_dump(mode="json")
+        if session_scope:
+            await set_cached_response(
+                redis,
+                str(app.id),
+                query_text,
+                payload,
+                ttl=min(ttl, settings.SESSION_CACHE_TTL_SECONDS),
+                session_id=request.session_id,
+            )
+        else:
+            await set_cached_response(redis, str(app.id), query_text, payload, ttl=ttl)
 
     # 5. Log usage in PostgreSQL database
     log_entry = UsageLog(

@@ -1,16 +1,19 @@
-"""Redis query response caching service.
+"""Redis query response caching service with conversation-aware scoping.
 
-Cache keys: ``rag:cache:{app_id}:{sha256(app_id:normalized_query)}`` where the
-query is normalized (trimmed, inner whitespace collapsed, trailing
-``?!.;…`` quotes stripped, lowercased) so "What is X?" and "what is  X" hit
-the same entry. The app_id prefix + per-app deny-sets keep every app's cache
-sandboxed — entries can never leak across apps.
+Cache keys (versioned so pre-scoping entries are never served again):
 
-Each cached payload stores the original ``query`` text so the console's cache
-manager can list "what was cached". Per-entry enable/disable is implemented with
-a per-app deny-set in Redis (``rag:cache:disabled:{app_id}`` holding disabled
-digests): a disabled entry is not served but stays in the cache, so it can be
-re-enabled later without re-generating.
+* shared:  ``rag:cache:v2:{app_id}:g:{sha256(app_id:normalized_query)}``
+* session: ``rag:cache:v2:{app_id}:s:{sha256(session_id)[:16]}:{digest}``
+
+The digest is derived from the app id and normalized question only, so a single
+disable marker (``rag:cache:v2:disabled:{app_id}``) applies to every scope for
+that question.
+
+Shared entries are answers generated without conversation history — they are
+generic by construction and safe for every visitor. Session entries are answers
+that may contain personal data (name, order details, follow-ups) and are only
+ever read back for the same ``session_id``. Admin-authored custom entries are
+shared and are served to everyone, including session-scoped callers.
 """
 
 import hashlib
@@ -23,8 +26,8 @@ import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
 
-_CACHE_PREFIX = "rag:cache:"
-_DISABLED_SET_PREFIX = "rag:cache:disabled:"
+_CACHE_PREFIX = "rag:cache:v2:"
+_DISABLED_SET_PREFIX = "rag:cache:v2:disabled:"
 
 _WS_RUN_RE = re.compile(r"\s+")
 _TRAILING_PUNCT_RE = re.compile(r"[?!.;…\"'“”'()\[\]]+$")
@@ -38,11 +41,44 @@ def normalize_query(query: str) -> str:
     return q.lower()
 
 
-def _make_cache_key(app_id: str, query: str) -> str:
-    """Generate SHA-256 hash cache key for given app_id and query."""
+def _query_digest(app_id: str, query: str) -> str:
+    """Question-only digest — identical across cache scopes."""
     raw = f"{app_id}:{normalize_query(query)}"
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    return f"{_CACHE_PREFIX}{app_id}:{digest}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _session_scope(session_id: str) -> str:
+    """Short, non-reversible scope segment for a conversation thread."""
+    return "s:" + hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:16]
+
+
+def _scope_segment(session_id: Optional[str]) -> str:
+    return _session_scope(session_id) if session_id else "g"
+
+
+def _make_key(app_id: str, query: str, scope: str) -> str:
+    return f"{_CACHE_PREFIX}{app_id}:{scope}:{_query_digest(app_id, query)}"
+
+
+def _make_cache_key(app_id: str, query: str, session_id: Optional[str] = None) -> str:
+    """Generate the full cache key for a question in a cache scope."""
+    return _make_key(app_id, query, _scope_segment(session_id))
+
+
+def full_cache_key(app_id: str, relative_key: str) -> str:
+    """Build a full Redis key from a console-facing relative key.
+
+    Relative keys are ``g:{digest}`` (shared) or ``s:{scope}:{digest}``
+    (session). A bare digest is accepted as a shared key for compatibility.
+    """
+    rel = relative_key if ":" in relative_key else f"g:{relative_key}"
+    return f"{_CACHE_PREFIX}{app_id}:{rel}"
+
+
+def relative_cache_key(full_key: str) -> str:
+    """Return the console-facing key (everything after the app id prefix)."""
+    rest = full_key[len(_CACHE_PREFIX):]
+    return rest.split(":", 1)[1] if ":" in rest else rest
 
 
 def _digest_from_key(cache_key: str) -> str:
@@ -62,10 +98,19 @@ async def _is_disabled(redis: aioredis.Redis, app_id: str, digest: str) -> bool:
         return False
 
 
-async def get_cached_response(redis: aioredis.Redis, app_id: str, query: str) -> Optional[dict[str, Any]]:
-    """Retrieve cached response dict from Redis if hit and enabled."""
+async def get_cached_response(
+    redis: aioredis.Redis,
+    app_id: str,
+    query: str,
+    session_id: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Retrieve a cached response from the shared or session-scoped cache.
+
+    ``session_id=None`` reads the shared cache. Passing a session id reads only
+    that conversation's private entries — never the shared one.
+    """
     try:
-        key = _make_cache_key(app_id, query)
+        key = _make_cache_key(app_id, query, session_id)
         if await _is_disabled(redis, app_id, _digest_from_key(key)):
             return None
         cached_bytes = await redis.get(key)
@@ -78,26 +123,29 @@ async def get_cached_response(redis: aioredis.Redis, app_id: str, query: str) ->
 
 
 async def set_cached_response(
-    redis: aioredis.Redis, app_id: str, query: str, response: dict[str, Any], ttl: int = 7 * 24 * 3600
+    redis: aioredis.Redis,
+    app_id: str,
+    query: str,
+    response: dict[str, Any],
+    ttl: int = 7 * 24 * 3600,
+    session_id: Optional[str] = None,
 ) -> bool:
-    """Store query response in Redis with specified TTL. Returns True if stored.
+    """Store a response in the shared or session-scoped cache.
 
-    Skips the write when an entry for the same normalized question already
+    Skips the write when an entry for the same question in that scope already
     exists (returns False): re-asking never duplicates/rewrites it, keeps its
     original TTL, never flips a manually-disabled entry back on, and never
-    clobbers a hand-written custom answer with a generated one.
+    clobbers a hand-written custom answer.
     """
     try:
-        key = _make_cache_key(app_id, query)
+        key = _make_cache_key(app_id, query, session_id)
         if await redis.exists(key):
             return False
-        # Embed the query text so the cache manager can list entries by question.
         payload = dict(response)
         payload["query"] = query.strip()
+        payload["scope"] = "session" if session_id else "shared"
         await redis.setex(key, ttl, json.dumps(payload))
-        # Re-enabled entries are served again (drop any stale disabled marker).
-        await redis.srem(_disabled_set_key(app_id), _digest_from_key(key))
-        logger.info("Cache SET for app_id=%s, ttl=%ds", app_id, ttl)
+        logger.info("Cache SET for app_id=%s, scope=%s, ttl=%ds", app_id, payload["scope"], ttl)
         return True
     except Exception as e:
         logger.warning("Redis cache set error: %s", e)
@@ -111,10 +159,11 @@ async def set_custom_response(
     answer: str,
     ttl: int = 90 * 24 * 3600,
 ) -> Optional[str]:
-    """Store a hand-written question+answer as a custom cache entry.
+    """Store a hand-written question+answer as a shared custom cache entry.
 
-    The entry is served exactly like an AI-generated cached answer whenever the
-    exact question is asked with ``use_cache`` on. Returns the full Redis key.
+    The entry is served exactly like a shared AI-cached answer, including to
+    session-scoped callers (custom answers intentionally override personal
+    cache). Returns the full Redis key.
     """
     try:
         key = _make_cache_key(app_id, query)
@@ -128,6 +177,7 @@ async def set_custom_response(
                 "chunks_used": 0,
             },
             "query": query.strip(),
+            "scope": "shared",
             "custom": True,
         }
         await redis.setex(key, ttl, json.dumps(payload))
@@ -148,9 +198,8 @@ async def update_cached_response(
 ) -> Optional[str]:
     """Edit a cached entry's question and/or answer in place.
 
-    Changing the question re-keys the entry (the key is a hash of the question)
-    — the old key is deleted and a new one created, keeping answer/usage/custom
-    flags. Returns the (possibly new) full Redis key, or None on failure.
+    Changing the question re-keys the entry inside the same scope (shared or
+    session). Returns the (possibly new) full Redis key, or None on failure.
     """
     try:
         raw = await redis.get(cache_key)
@@ -167,12 +216,11 @@ async def update_cached_response(
         if new_query is not None:
             new_query = new_query.strip()
             if normalize_query(new_query) != normalize_query(payload.get("query") or ""):
-                # Question changed → different hash key. Move the entry.
+                scope = relative_cache_key(cache_key).rsplit(":", 1)[0]
                 await redis.delete(cache_key)
                 await redis.srem(_disabled_set_key(app_id), _digest_from_key(cache_key))
-                cache_key = _make_cache_key(app_id, new_query)
+                cache_key = _make_key(app_id, new_query, scope)
                 payload["query"] = new_query
-        payload.pop("custom", None)
 
         await redis.setex(cache_key, ttl, json.dumps(payload))
         await redis.srem(_disabled_set_key(app_id), _digest_from_key(cache_key))
@@ -186,13 +234,15 @@ async def update_cached_response(
 async def list_cached_responses(
     redis: aioredis.Redis, app_id: str
 ) -> list[dict[str, Any]]:
-    """List every cached response for an app (for the cache manager UI)."""
+    """List shared cached responses for an app (for the cache manager UI).
+
+    Session-scoped entries are intentionally hidden: they are private,
+    short-lived, and would otherwise appear as duplicate questions.
+    """
     entries: list[dict[str, Any]] = []
     try:
-        disabled = set(
-            await redis.smembers(_disabled_set_key(app_id))
-        )
-        pattern = f"{_CACHE_PREFIX}{app_id}:*"
+        disabled = set(await redis.smembers(_disabled_set_key(app_id)))
+        pattern = f"{_CACHE_PREFIX}{app_id}:g:*"
         cursor = 0
         while True:
             cursor, keys = await redis.scan(cursor, match=pattern, count=200)
@@ -209,7 +259,8 @@ async def list_cached_responses(
                 usage = payload.get("usage") or {}
                 entries.append(
                     {
-                        "key": digest,
+                        "key": relative_cache_key(key),
+                        "scope": "shared",
                         "query": (payload.get("query") or "").strip(),
                         "answer": (payload.get("answer") or "")[:240],
                         "tokens_in": int(usage.get("tokens_in", 0) or 0),
@@ -230,7 +281,7 @@ async def list_cached_responses(
 async def set_cache_entry_enabled(
     redis: aioredis.Redis, app_id: str, cache_key: str, enabled: bool
 ) -> bool:
-    """Enable/disable a single cached entry (deny-set membership)."""
+    """Enable/disable a question's cached answers in every scope (deny-set)."""
     try:
         digest = _digest_from_key(cache_key)
         set_key = _disabled_set_key(app_id)
@@ -258,7 +309,7 @@ async def delete_cached_response(
 
 
 async def invalidate_app_cache(redis: aioredis.Redis, app_id: str) -> int:
-    """Invalidate all cached queries for a given app_id (and its deny-set)."""
+    """Invalidate every cached query (both scopes) for a given app_id."""
     count = 0
     try:
         pattern = f"{_CACHE_PREFIX}{app_id}:*"

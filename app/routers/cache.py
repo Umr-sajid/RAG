@@ -5,6 +5,10 @@ and edit cached query responses, and nuke an app's whole cache. Disable is a
 soft toggle (deny-set) — the entry stays in Redis but is not served, so it can
 be re-enabled later.
 
+Only shared (history-free) entries are listed. Answers cached inside a visitor's
+conversation (personal data, follow-ups) are private, short-lived, and hidden
+from this manager; "clear all" still removes them.
+
 Auth: this router is mounted under ``require_admin`` in main.py, so every
 endpoint already needs a valid console session.
 """
@@ -46,7 +50,7 @@ async def list_cache(
     _app=Depends(get_app),
     redis=Depends(get_redis),
 ):
-    """List every cached response for an app, with enable/disable state."""
+    """List every shared cached response for an app, with enable/disable state."""
     entries = await caching.list_cached_responses(redis, str(app_id))
     return {"app_id": str(app_id), "count": len(entries), "entries": entries}
 
@@ -76,7 +80,7 @@ async def create_cache_entry(
     if not key:
         raise HTTPException(status_code=500, detail="Failed to store custom cache entry")
     return {
-        "key": caching._digest_from_key(key),
+        "key": caching.relative_cache_key(key),
         "query": body.query.strip(),
         "answer": body.answer.strip(),
         "custom": True,
@@ -92,7 +96,7 @@ async def set_cache_entry(
     redis=Depends(get_redis),
 ):
     """Edit a cached entry: soft enable/disable and/or rewrite Q/A in place."""
-    full_key = f"rag:cache:{app_id}:{cache_key}"
+    full_key = caching.full_cache_key(str(app_id), cache_key)
     updated_key = full_key
 
     # Content edit first (may re-key when the question changes).
@@ -110,7 +114,7 @@ async def set_cache_entry(
             raise HTTPException(status_code=500, detail="Failed to update cache entry")
 
     return {
-        "key": caching._digest_from_key(updated_key),
+        "key": caching.relative_cache_key(updated_key),
         "enabled": body.enabled if body.enabled is not None else True,
     }
 
@@ -123,7 +127,7 @@ async def delete_cache_entry(
     redis=Depends(get_redis),
 ):
     """Permanently delete a single cached response."""
-    full_key = f"rag:cache:{app_id}:{cache_key}"
+    full_key = caching.full_cache_key(str(app_id), cache_key)
     deleted = await caching.delete_cached_response(redis, str(app_id), full_key)
     if not deleted:
         raise HTTPException(status_code=404, detail="Cache entry not found")
@@ -137,6 +141,6 @@ async def clear_cache(
     _app=Depends(get_app),
     redis=Depends(get_redis),
 ):
-    """Delete every cached response for an app."""
+    """Delete every cached response for an app (shared and session-scoped)."""
     count = await caching.invalidate_app_cache(redis, str(app_id))
     return {"app_id": str(app_id), "deleted": count}

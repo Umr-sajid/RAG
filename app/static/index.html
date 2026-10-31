@@ -3032,7 +3032,7 @@ async function loadCacheModal() {
   list.innerHTML = "";
   try {
     const d = await api(`/apps/${state.appId}/cache`);
-    sum.textContent = `${d.count} cached question${d.count === 1 ? "" : "s"} for this app. Disabled entries are kept in Redis but not served.`;
+    sum.textContent = `${d.count} shared cached question${d.count === 1 ? "" : "s"} for this app. Personal answers from chat sessions stay private per visitor and expire after 24h (not listed). Disabled entries are kept in Redis but not served.`;
     $("cacheClearAll").disabled = d.count === 0;
     const addBtn = document.createElement("div");
     addBtn.style.cssText = "margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap";

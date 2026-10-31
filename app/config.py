@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # documents. Redis maxmemory + allkeys-lru bounds total memory regardless.
     AUTO_CACHE_TTL_SECONDS: int = 7 * 24 * 3600
     CUSTOM_CACHE_TTL_SECONDS: int = 90 * 24 * 3600
+    # Answers cached inside a conversation thread (personal data, follow-ups)
+    # expire quickly — they are only useful while the visitor is still chatting.
+    SESSION_CACHE_TTL_SECONDS: int = 24 * 3600
 
     # Uploads: per-file size cap in MB (validation + early-reject ceiling).
     # Raise it if you need bigger documents; extraction/OCR time grows with it.
