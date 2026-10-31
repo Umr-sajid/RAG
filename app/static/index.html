@@ -582,7 +582,7 @@
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="9" width="3" height="5" rx="0.5"/><rect x="6.5" y="5" width="3" height="9" rx="0.5"/><rect x="11" y="2" width="3" height="12" rx="0.5"/></svg>
     <span class="hcta-lbl">Usage</span>
   </button>
-  <button class="hcta" id="btnLead" title="Data output — collect visitor data into Google Sheets" aria-label="Data output">
+  <button class="hcta" id="btnLead" style="display:none" title="Data output — collect visitor data into Google Sheets" aria-label="Data output">
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 2h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H8l-2.5 2v-2H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm2 3v1h8V5H4Zm0 3v1h5V8H4Z"/></svg>
     <span class="hcta-lbl">Data output</span>
   </button>
@@ -1556,7 +1556,7 @@ async function selectApp(id, nameHint) {
     renderFiles();
     loadConversation();
     loadWebhookConfig();
-    loadLeadConfig();
+    if (LEAD_OUTPUT_ENABLED) loadLeadConfig();
     if (isMobile()) setSidebar(true);
   } catch (e) { toast(e.message); }
 }
@@ -1623,7 +1623,7 @@ $("btnCreateApp").onclick = async () => {
     loadConversation();
     renderFiles();
     loadWebhookConfig();
-    loadLeadConfig();
+    if (LEAD_OUTPUT_ENABLED) loadLeadConfig();
   } catch (e) { toast(e.message); }
   btn.disabled = false; btn.textContent = "Create App";
 };
@@ -2622,6 +2622,7 @@ $("btnCopyWebhook").onclick = () => {
 };
 
 /* ---------------- data output (service-account sheets) ---------------- */
+const LEAD_OUTPUT_ENABLED = false; // feature hidden for now — flip to true to show it
 let leadCfg = null;        // {enabled}
 let leadKey = null;        // {configured, client_email, project_id}
 let leadConns = [];        // saved sheets [{id,label,spreadsheet_id,title,tab,active,mapped}]
@@ -2965,11 +2966,13 @@ $("curlScrim").addEventListener("click", (e) => { if (e.target === $("curlScrim"
 
 /* ---------------- data output modal ---------------- */
 function openLeadModal() {
+  if (!LEAD_OUTPUT_ENABLED) return;
   if (!state.appId) { toast("Select an app first"); return; }
   $("leadTitle").textContent = "Data output — " + (state.appName || "");
   $("leadScrim").classList.add("open");
   loadLeadConfig();
 }
+$("btnLead").style.display = LEAD_OUTPUT_ENABLED ? "" : "none";
 $("btnLead").onclick = openLeadModal;
 $("leadClose").onclick = () => $("leadScrim").classList.remove("open");
 $("leadScrim").addEventListener("click", (e) => { if (e.target === $("leadScrim")) $("leadScrim").classList.remove("open"); });
