@@ -1,0 +1,1002 @@
+[
+  {
+    "style": "normal",
+    "id": "ORD-000001",
+    "intent": "status",
+    "question": "What is the status of order ORD-000001?",
+    "answer": "Order number ORD-000001 is currently in delivery.",
+    "pass": true,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000010",
+    "intent": "owner",
+    "question": "Who is the customer for order ORD-000010?",
+    "answer": "The customer for order ORD-000010 is Noor Butt, and their order status is currently available.",
+    "pass": true,
+    "expected": "name=Noor Butt",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000050",
+    "intent": "status",
+    "question": "What is the status of order ORD-000050?",
+    "answer": "The status of order ORD-000050 is pending.",
+    "pass": true,
+    "expected": "status=pending exp 'pending'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000100",
+    "intent": "owner",
+    "question": "Who is the customer for order ORD-000100?",
+    "answer": "The customer for order ORD-000100 is Hamza Qureshi.",
+    "pass": true,
+    "expected": "name=Hamza Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000200",
+    "intent": "status",
+    "question": "What is the status of order ORD-000200?",
+    "answer": "The status of order ORD-000200 is shipped.",
+    "pass": true,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000300",
+    "intent": "owner",
+    "question": "Who is the customer for order ORD-000300?",
+    "answer": "That order number cannot be found in the available data.",
+    "pass": false,
+    "expected": "name=Fatima Butt",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000350",
+    "intent": "status",
+    "question": "What is the status of order ORD-000350?",
+    "answer": "The status of order ORD-000350 is in_delivery.",
+    "pass": true,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000400",
+    "intent": "owner",
+    "question": "Who is the customer for order ORD-000400?",
+    "answer": "The customer for order ORD-000400 is Usman Qureshi.",
+    "pass": true,
+    "expected": "name=Usman Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000500",
+    "intent": "status",
+    "question": "What is the status of order ORD-000500?",
+    "answer": "The status of order ORD-000500 is available.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000600",
+    "intent": "owner",
+    "question": "Who is the customer for order ORD-000600?",
+    "answer": "The customer for order ORD-000600 is Hamza Hussain, and that order currently has an available status.",
+    "pass": true,
+    "expected": "name=Hamza Hussain",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000650",
+    "intent": "status",
+    "question": "What is the status of order ORD-000650?",
+    "answer": "The status of order ORD-000650 is shipped.",
+    "pass": true,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000680",
+    "intent": "owner",
+    "question": "Who is the customer for order ORD-000680?",
+    "answer": "The customer for order ORD-000680 is Noor Ahmed.",
+    "pass": true,
+    "expected": "name=Noor Ahmed",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "ORD-000700",
+    "intent": "status",
+    "question": "What is the status of order ORD-000700?",
+    "answer": "The status of order ORD-000700 is available.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01001",
+    "intent": "price",
+    "question": "What is the price of product P01001?",
+    "answer": "The price of product P01001 is 50.18 US dollars.",
+    "pass": true,
+    "expected": "price=50.18",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01050",
+    "intent": "avail",
+    "question": "Is product P01050 in stock?",
+    "answer": "The Luma Mechanical Keyboard J70 is out of stock.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01100",
+    "intent": "price",
+    "question": "What is the price of product P01100?",
+    "answer": "The price of product P01100 is 1256.16 dollars.",
+    "pass": true,
+    "expected": "price=1256.16",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01200",
+    "intent": "avail",
+    "question": "Is product P01200 in stock?",
+    "answer": "Yes, product P01200, which is the Luma Phone Charger T40, is currently in stock.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01300",
+    "intent": "price",
+    "question": "What is the price of product P01300?",
+    "answer": "The price of the Luma RAM Module T50, product P01300, is 1422.76 dollars.",
+    "pass": true,
+    "expected": "price=1422.76",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01400",
+    "intent": "avail",
+    "question": "Is product P01400 in stock?",
+    "answer": "The Luma Cooling Pad T60 is currently in stock.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01500",
+    "intent": "price",
+    "question": "What is the price of product P01500?",
+    "answer": "The price of product P01500, which is the Luma Coffee Maker T70, is 1285.04 dollars.",
+    "pass": true,
+    "expected": "price=1285.04",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01600",
+    "intent": "avail",
+    "question": "Is product P01600 in stock?",
+    "answer": "Product P01600, the Luma Extension Board T80, is currently out of stock.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01700",
+    "intent": "price",
+    "question": "What is the price of product P01700?",
+    "answer": "The price for product P01700, which is the Luma Screen Protector T90, is 441.40 US dollars.",
+    "pass": true,
+    "expected": "price=441.40",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01800",
+    "intent": "avail",
+    "question": "Is product P01800 in stock?",
+    "answer": "The Luma Key Holder T10, which is product P01800, is currently in stock.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P01900",
+    "intent": "price",
+    "question": "What is the price of product P01900?",
+    "answer": "The price of the Luma Gamepad Stand T20 is 1009.03 dollars.",
+    "pass": true,
+    "expected": "price=1009.03",
+    "file_ok": true
+  },
+  {
+    "style": "normal",
+    "id": "P02000",
+    "intent": "avail",
+    "question": "Is product P02000 in stock?",
+    "answer": "Product P02000, which is the Luma Gaming Desk T30, is currently in stock and priced at 461.71 dollars.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000001",
+    "intent": "status",
+    "question": "ORD-000001 ka status batao yaar",
+    "answer": "Order ID ORD-000001 is currently in_delivery.",
+    "pass": true,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000010",
+    "intent": "owner",
+    "question": "ORD-000010 kis ka order hai",
+    "answer": "Order ID ORD-000010 ka order Noor Butt ka hai, aur iska status available hai.",
+    "pass": true,
+    "expected": "name=Noor Butt",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000050",
+    "intent": "status",
+    "question": "ORD-000050 ka status batao yaar",
+    "answer": "The status for order ORD-000050 cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=pending exp 'pending'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000100",
+    "intent": "owner",
+    "question": "ORD-000100 kis ka order hai",
+    "answer": "ORD-000100 ka order Hamza Qureshi ka hai, aur iska status pending hai.",
+    "pass": true,
+    "expected": "name=Hamza Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000200",
+    "intent": "status",
+    "question": "ORD-000200 ka status batao yaar",
+    "answer": "The answer cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000300",
+    "intent": "owner",
+    "question": "ORD-000300 kis ka order hai",
+    "answer": "Order ID ORD-000300 Fatima Butt ka order hai aur iska status available hai.",
+    "pass": true,
+    "expected": "name=Fatima Butt",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000350",
+    "intent": "status",
+    "question": "ORD-000350 ka status batao yaar",
+    "answer": "Order ID ORD-000350 has a status of in_delivery.",
+    "pass": true,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000400",
+    "intent": "owner",
+    "question": "ORD-000400 kis ka order hai",
+    "answer": "The order ORD-000400 belongs to Usman Qureshi, and its current status is pending.",
+    "pass": true,
+    "expected": "name=Usman Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000500",
+    "intent": "status",
+    "question": "ORD-000500 ka status batao yaar",
+    "answer": "Order ID ORD-000500 ka status available hai.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000600",
+    "intent": "owner",
+    "question": "ORD-000600 kis ka order hai",
+    "answer": "The order ID you are looking for cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Hamza Hussain",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000650",
+    "intent": "status",
+    "question": "ORD-000650 ka status batao yaar",
+    "answer": "Order ORD-000650 is currently shipped.",
+    "pass": true,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000680",
+    "intent": "owner",
+    "question": "ORD-000680 kis ka order hai",
+    "answer": "Order number ORD-000680 belongs to Noor Ahmed, and its current status is pending.",
+    "pass": true,
+    "expected": "name=Noor Ahmed",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "ORD-000700",
+    "intent": "status",
+    "question": "ORD-000700 ka status batao yaar",
+    "answer": "Order ORD-000700 has a status of available.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01001",
+    "intent": "price",
+    "question": "P01001 ki price kitni hai",
+    "answer": "NovaTech Wireless Earbuds A21 ki price 50.18 USD hai.",
+    "pass": true,
+    "expected": "price=50.18",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01050",
+    "intent": "avail",
+    "question": "P01050 stock me hai?",
+    "answer": "Luma Mechanical Keyboard J70, which is product P01050, is currently out of stock.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01100",
+    "intent": "price",
+    "question": "P01100 ki price kitni hai",
+    "answer": "The price for Luma USB-C Hub T30 with product ID P01100 is 1256.16 USD.",
+    "pass": true,
+    "expected": "price=1256.16",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01200",
+    "intent": "avail",
+    "question": "P01200 stock me hai?",
+    "answer": "The Luma Phone Charger T40 with product ID P01200 is currently in stock.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01300",
+    "intent": "price",
+    "question": "P01300 ki price kitni hai",
+    "answer": "The price for the Luma RAM Module T50 with product ID P01300 is 1422.76 US dollars.",
+    "pass": true,
+    "expected": "price=1422.76",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01400",
+    "intent": "avail",
+    "question": "P01400 stock me hai?",
+    "answer": "Ji haan, Luma Cooling Pad T60 yani product P01400 abhi stock me hai aur iski keemat 1233.15 US dollars hai.",
+    "pass": false,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01500",
+    "intent": "price",
+    "question": "P01500 ki price kitni hai",
+    "answer": "Luma Coffee Maker T70 priced at 1285.04 USD is available for that product ID.",
+    "pass": true,
+    "expected": "price=1285.04",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01600",
+    "intent": "avail",
+    "question": "P01600 stock me hai?",
+    "answer": "The Luma Extension Board T80 with product ID P01600 is currently out of stock. It is priced at 144.04 US dollars.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01700",
+    "intent": "price",
+    "question": "P01700 ki price kitni hai",
+    "answer": "Luma Screen Protector T90 ki price 441.40 USD hai.",
+    "pass": true,
+    "expected": "price=441.40",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01800",
+    "intent": "avail",
+    "question": "P01800 stock me hai?",
+    "answer": "Yes, the Luma Key Holder T10 with product ID P01800 is currently in stock.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P01900",
+    "intent": "price",
+    "question": "P01900 ki price kitni hai",
+    "answer": "The price of the Luma Gamepad Stand T20, product ID P01900, is 1009.03 US dollars.",
+    "pass": true,
+    "expected": "price=1009.03",
+    "file_ok": true
+  },
+  {
+    "style": "slang",
+    "id": "P02000",
+    "intent": "avail",
+    "question": "P02000 stock me hai?",
+    "answer": "Ji haan, Luma Gaming Desk T30 jiska product ID P02000 hai, woh 461.71 USD ki keemat ke sath stock mein available hai.",
+    "pass": false,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000001",
+    "intent": "status",
+    "question": "what's the status of ORD-000001??",
+    "answer": "The status for order ORD-000001 is in_delivery.",
+    "pass": true,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000010",
+    "intent": "owner",
+    "question": "who ordered ORD-000010",
+    "answer": "That specific order number cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Noor Butt",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000050",
+    "intent": "status",
+    "question": "what's the status of ORD-000050??",
+    "answer": "The status of order ORD-000050 is pending.",
+    "pass": true,
+    "expected": "status=pending exp 'pending'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000100",
+    "intent": "owner",
+    "question": "who ordered ORD-000100",
+    "answer": "That information cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Hamza Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000200",
+    "intent": "status",
+    "question": "what's the status of ORD-000200??",
+    "answer": "The status for order ORD-000200 is shipped.",
+    "pass": true,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000300",
+    "intent": "owner",
+    "question": "who ordered ORD-000300",
+    "answer": "The answer cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Fatima Butt",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000350",
+    "intent": "status",
+    "question": "what's the status of ORD-000350??",
+    "answer": "The status of order ORD-000350 is in delivery.",
+    "pass": true,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000400",
+    "intent": "owner",
+    "question": "who ordered ORD-000400",
+    "answer": "The answer cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Usman Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000500",
+    "intent": "status",
+    "question": "what's the status of ORD-000500??",
+    "answer": "The status of order ORD-000500 is available.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000600",
+    "intent": "owner",
+    "question": "who ordered ORD-000600",
+    "answer": "That order number cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Hamza Hussain",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000650",
+    "intent": "status",
+    "question": "what's the status of ORD-000650??",
+    "answer": "The status for order ORD-000650 is shipped.",
+    "pass": true,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000680",
+    "intent": "owner",
+    "question": "who ordered ORD-000680",
+    "answer": "That order is not present in the available data.",
+    "pass": false,
+    "expected": "name=Noor Ahmed",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "ORD-000700",
+    "intent": "status",
+    "question": "what's the status of ORD-000700??",
+    "answer": "The order ORD-000700 for Hira Malik has a status of available.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01001",
+    "intent": "price",
+    "question": "how much is P01001",
+    "answer": "The NovaTech Wireless Earbuds A21 is priced at 50.18 US dollars.",
+    "pass": true,
+    "expected": "price=50.18",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01050",
+    "intent": "avail",
+    "question": "is P01050 in stock",
+    "answer": "The Luma Mechanical Keyboard J70, which is product P01050, is currently out of stock.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01100",
+    "intent": "price",
+    "question": "how much is P01100",
+    "answer": "The Luma USB-C Hub T30 has a price of 1256.16 USD.",
+    "pass": true,
+    "expected": "price=1256.16",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01200",
+    "intent": "avail",
+    "question": "is P01200 in stock",
+    "answer": "Yes, the Luma Phone Charger T40 with product ID P01200 is currently in stock.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01300",
+    "intent": "price",
+    "question": "how much is P01300",
+    "answer": "The answer cannot be determined from the available data since that product ID is not listed in the records.",
+    "pass": false,
+    "expected": "price=1422.76",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01400",
+    "intent": "avail",
+    "question": "is P01400 in stock",
+    "answer": "The Luma Cooling Pad T60, which has the product ID P01400, is currently in stock with a price of 1233.15 dollars.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01500",
+    "intent": "price",
+    "question": "how much is P01500",
+    "answer": "The price for product P01500 cannot be determined from the available data.",
+    "pass": false,
+    "expected": "price=1285.04",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01600",
+    "intent": "avail",
+    "question": "is P01600 in stock",
+    "answer": "The Luma Extension Board T80 with product ID P01600 is currently out of stock and is priced at 144.04 dollars.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01700",
+    "intent": "price",
+    "question": "how much is P01700",
+    "answer": "The Luma Screen Protector T90, product ID P01700, is priced at 441.40 dollars and is currently in stock.",
+    "pass": true,
+    "expected": "price=441.40",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01800",
+    "intent": "avail",
+    "question": "is P01800 in stock",
+    "answer": "Yes, the Luma Key Holder T10 with product ID P01800 is currently in stock and priced at 263.75 dollars.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P01900",
+    "intent": "price",
+    "question": "how much is P01900",
+    "answer": "The price for product P01900 cannot be determined from the available data.",
+    "pass": false,
+    "expected": "price=1009.03",
+    "file_ok": true
+  },
+  {
+    "style": "informal",
+    "id": "P02000",
+    "intent": "avail",
+    "question": "is P02000 in stock",
+    "answer": "The Luma Gaming Desk T30, which corresponds to product ID P02000, is currently in stock and priced at 461.71 dollars.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000001",
+    "intent": "status",
+    "question": "ord 1 sttus??",
+    "answer": "That order status cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000010",
+    "intent": "owner",
+    "question": "ORD000010 kis ka ord h",
+    "answer": "That order belongs to Noor Butt, and its current status is available.",
+    "pass": true,
+    "expected": "name=Noor Butt",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000050",
+    "intent": "status",
+    "question": "ord 50 sttus??",
+    "answer": "The details for order number 50 cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=pending exp 'pending'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000100",
+    "intent": "owner",
+    "question": "ORD000100 kis ka ord h",
+    "answer": "Order ID ORD-000100 belongs to Hamza Qureshi, and its current status is pending.",
+    "pass": true,
+    "expected": "name=Hamza Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000200",
+    "intent": "status",
+    "question": "ord 200 sttus??",
+    "answer": "The answer cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000300",
+    "intent": "owner",
+    "question": "ORD000300 kis ka ord h",
+    "answer": "Order ORD-000300 belongs to Fatima Butt.",
+    "pass": true,
+    "expected": "name=Fatima Butt",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000350",
+    "intent": "status",
+    "question": "ord 350 sttus??",
+    "answer": "The status for order number 350 cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=in_delivery exp 'in delivery'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000400",
+    "intent": "owner",
+    "question": "ORD000400 kis ka ord h",
+    "answer": "The order ORD-000400 belongs to Usman Qureshi and has a pending status.",
+    "pass": true,
+    "expected": "name=Usman Qureshi",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000500",
+    "intent": "status",
+    "question": "ord 500 sttus??",
+    "answer": "The status for order number 500 cannot be determined from the available data.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000600",
+    "intent": "owner",
+    "question": "ORD000600 kis ka ord h",
+    "answer": "The answer cannot be determined from the available data.",
+    "pass": false,
+    "expected": "name=Hamza Hussain",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000650",
+    "intent": "status",
+    "question": "ord 650 sttus??",
+    "answer": "The status for order ID ORD-000650 cannot be determined from the available data.",
+    "pass": false,
+    "expected": "status=shipped exp 'shipped'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000680",
+    "intent": "owner",
+    "question": "ORD000680 kis ka ord h",
+    "answer": "That order belongs to Noor Ahmed and the current status is pending.",
+    "pass": true,
+    "expected": "name=Noor Ahmed",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "ORD-000700",
+    "intent": "status",
+    "question": "ord 700 sttus??",
+    "answer": "The answer cannot be determined from the available data since order number 700 is not listed in the records.",
+    "pass": true,
+    "expected": "status=available exp 'available'",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01001",
+    "intent": "price",
+    "question": "P01001 prce batao??",
+    "answer": "The price for product P01001, which is the NovaTech Wireless Earbuds A21, is 50.18 US dollars.",
+    "pass": true,
+    "expected": "price=50.18",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01050",
+    "intent": "avail",
+    "question": "is P01050 instock kya",
+    "answer": "The Luma Mechanical Keyboard J70, which is product ID P01050, is currently out of stock.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01100",
+    "intent": "price",
+    "question": "P01100 prce batao??",
+    "answer": "The price for the Luma USB-C Hub T30 with product ID P01100 is 1256.16 USD.",
+    "pass": true,
+    "expected": "price=1256.16",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01200",
+    "intent": "avail",
+    "question": "is P01200 instock kya",
+    "answer": "Yes, the Luma Phone Charger T40 with product ID P01200 is currently in stock and priced at 704.43 USD.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01300",
+    "intent": "price",
+    "question": "P01300 prce batao??",
+    "answer": "The price for the Luma RAM Module T50 with product ID P01300 is 1422.76 US dollars.",
+    "pass": true,
+    "expected": "price=1422.76",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01400",
+    "intent": "avail",
+    "question": "is P01400 instock kya",
+    "answer": "Yes, the Luma Cooling Pad T60, which has the product ID P01400, is currently in stock and priced at 1233.15 USD.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01500",
+    "intent": "price",
+    "question": "P01500 prce batao??",
+    "answer": "The price for product P01500, which is the Luma Coffee Maker T70, is 1285.04 US dollars.",
+    "pass": true,
+    "expected": "price=1285.04",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01600",
+    "intent": "avail",
+    "question": "is P01600 instock kya",
+    "answer": "The Luma Extension Board T80 with product ID P01600 is currently out of stock.",
+    "pass": true,
+    "expected": "avail=out_of_stock",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01700",
+    "intent": "price",
+    "question": "P01700 prce batao??",
+    "answer": "The price for the Luma Screen Protector T90, product ID P01700, is 441.40 US dollars.",
+    "pass": true,
+    "expected": "price=441.40",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01800",
+    "intent": "avail",
+    "question": "is P01800 instock kya",
+    "answer": "Yes, the Luma Key Holder T10 with product ID P01800 is currently in stock and priced at 263.75 US dollars.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P01900",
+    "intent": "price",
+    "question": "P01900 prce batao??",
+    "answer": "The price for product P01900, which is the Luma Gamepad Stand T20, is 1009.03 US dollars.",
+    "pass": true,
+    "expected": "price=1009.03",
+    "file_ok": true
+  },
+  {
+    "style": "tricky",
+    "id": "P02000",
+    "intent": "avail",
+    "question": "is P02000 instock kya",
+    "answer": "Yes, the Luma Gaming Desk T30, product ID P02000, is currently in stock and priced at 461.71 dollars.",
+    "pass": true,
+    "expected": "avail=in_stock",
+    "file_ok": true
+  }
+]

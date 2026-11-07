@@ -1,0 +1,126 @@
+loaded truths for 1700 ids, api_key present: True
+
+=== STYLE: normal (25) ===
+[1/100][normal][ORD-000001 OK      ] file_ok=True | Q: What is the status of order ORD-000001? | A: Order number ORD-000001 is currently in delivery.
+[2/100][normal][ORD-000010 OK      ] file_ok=True | Q: Who is the customer for order ORD-000010? | A: The customer for order ORD-000010 is Noor Butt, and their order status is currently available.
+[3/100][normal][ORD-000050 OK      ] file_ok=True | Q: What is the status of order ORD-000050? | A: The status of order ORD-000050 is pending.
+[4/100][normal][ORD-000100 OK      ] file_ok=True | Q: Who is the customer for order ORD-000100? | A: The customer for order ORD-000100 is Hamza Qureshi.
+[5/100][normal][ORD-000200 OK      ] file_ok=True | Q: What is the status of order ORD-000200? | A: The status of order ORD-000200 is shipped.
+[6/100][normal][ORD-000300 FAIL    ] file_ok=True | Q: Who is the customer for order ORD-000300? | A: That order number cannot be found in the available data.
+[7/100][normal][ORD-000350 OK      ] file_ok=True | Q: What is the status of order ORD-000350? | A: The status of order ORD-000350 is in_delivery.
+[8/100][normal][ORD-000400 OK      ] file_ok=True | Q: Who is the customer for order ORD-000400? | A: The customer for order ORD-000400 is Usman Qureshi.
+[9/100][normal][ORD-000500 OK      ] file_ok=True | Q: What is the status of order ORD-000500? | A: The status of order ORD-000500 is available.
+[10/100][normal][ORD-000600 OK      ] file_ok=True | Q: Who is the customer for order ORD-000600? | A: The customer for order ORD-000600 is Hamza Hussain, and that order currently has an available status.
+[11/100][normal][ORD-000650 OK      ] file_ok=True | Q: What is the status of order ORD-000650? | A: The status of order ORD-000650 is shipped.
+[12/100][normal][ORD-000680 OK      ] file_ok=True | Q: Who is the customer for order ORD-000680? | A: The customer for order ORD-000680 is Noor Ahmed.
+[13/100][normal][ORD-000700 OK      ] file_ok=True | Q: What is the status of order ORD-000700? | A: The status of order ORD-000700 is available.
+[14/100][normal][P01001 OK      ] file_ok=True | Q: What is the price of product P01001? | A: The price of product P01001 is 50.18 US dollars.
+[15/100][normal][P01050 OK      ] file_ok=True | Q: Is product P01050 in stock? | A: The Luma Mechanical Keyboard J70 is out of stock.
+[16/100][normal][P01100 OK      ] file_ok=True | Q: What is the price of product P01100? | A: The price of product P01100 is 1256.16 dollars.
+[17/100][normal][P01200 OK      ] file_ok=True | Q: Is product P01200 in stock? | A: Yes, product P01200, which is the Luma Phone Charger T40, is currently in stock.
+[18/100][normal][P01300 OK      ] file_ok=True | Q: What is the price of product P01300? | A: The price of the Luma RAM Module T50, product P01300, is 1422.76 dollars.
+[19/100][normal][P01400 OK      ] file_ok=True | Q: Is product P01400 in stock? | A: The Luma Cooling Pad T60 is currently in stock.
+[20/100][normal][P01500 OK      ] file_ok=True | Q: What is the price of product P01500? | A: The price of product P01500, which is the Luma Coffee Maker T70, is 1285.04 dollars.
+[21/100][normal][P01600 OK      ] file_ok=True | Q: Is product P01600 in stock? | A: Product P01600, the Luma Extension Board T80, is currently out of stock.
+[22/100][normal][P01700 OK      ] file_ok=True | Q: What is the price of product P01700? | A: The price for product P01700, which is the Luma Screen Protector T90, is 441.40 US dollars.
+[23/100][normal][P01800 OK      ] file_ok=True | Q: Is product P01800 in stock? | A: The Luma Key Holder T10, which is product P01800, is currently in stock.
+[24/100][normal][P01900 OK      ] file_ok=True | Q: What is the price of product P01900? | A: The price of the Luma Gamepad Stand T20 is 1009.03 dollars.
+[25/100][normal][P02000 OK      ] file_ok=True | Q: Is product P02000 in stock? | A: Product P02000, which is the Luma Gaming Desk T30, is currently in stock and priced at 461.71 dollars.
+STYLE normal: 24/25 passed
+
+=== STYLE: slang (25) ===
+[26/100][slang][ORD-000001 OK      ] file_ok=True | Q: ORD-000001 ka status batao yaar | A: Order ID ORD-000001 is currently in_delivery.
+  rate-limited, wait 5s (attempt 1)
+[27/100][slang][ORD-000010 OK      ] file_ok=True | Q: ORD-000010 kis ka order hai | A: Order ID ORD-000010 ka order Noor Butt ka hai, aur iska status available hai.
+[28/100][slang][ORD-000050 FAIL    ] file_ok=True | Q: ORD-000050 ka status batao yaar | A: The status for order ORD-000050 cannot be determined from the available data.
+[29/100][slang][ORD-000100 OK      ] file_ok=True | Q: ORD-000100 kis ka order hai | A: ORD-000100 ka order Hamza Qureshi ka hai, aur iska status pending hai.
+[30/100][slang][ORD-000200 FAIL    ] file_ok=True | Q: ORD-000200 ka status batao yaar | A: The answer cannot be determined from the available data.
+[31/100][slang][ORD-000300 OK      ] file_ok=True | Q: ORD-000300 kis ka order hai | A: Order ID ORD-000300 Fatima Butt ka order hai aur iska status available hai.
+[32/100][slang][ORD-000350 OK      ] file_ok=True | Q: ORD-000350 ka status batao yaar | A: Order ID ORD-000350 has a status of in_delivery.
+[33/100][slang][ORD-000400 OK      ] file_ok=True | Q: ORD-000400 kis ka order hai | A: The order ORD-000400 belongs to Usman Qureshi, and its current status is pending.
+[34/100][slang][ORD-000500 OK      ] file_ok=True | Q: ORD-000500 ka status batao yaar | A: Order ID ORD-000500 ka status available hai.
+[35/100][slang][ORD-000600 FAIL    ] file_ok=True | Q: ORD-000600 kis ka order hai | A: The order ID you are looking for cannot be determined from the available data.
+[36/100][slang][ORD-000650 OK      ] file_ok=True | Q: ORD-000650 ka status batao yaar | A: Order ORD-000650 is currently shipped.
+[37/100][slang][ORD-000680 OK      ] file_ok=True | Q: ORD-000680 kis ka order hai | A: Order number ORD-000680 belongs to Noor Ahmed, and its current status is pending.
+[38/100][slang][ORD-000700 OK      ] file_ok=True | Q: ORD-000700 ka status batao yaar | A: Order ORD-000700 has a status of available.
+[39/100][slang][P01001 OK      ] file_ok=True | Q: P01001 ki price kitni hai | A: NovaTech Wireless Earbuds A21 ki price 50.18 USD hai.
+[40/100][slang][P01050 OK      ] file_ok=True | Q: P01050 stock me hai? | A: Luma Mechanical Keyboard J70, which is product P01050, is currently out of stock.
+[41/100][slang][P01100 OK      ] file_ok=True | Q: P01100 ki price kitni hai | A: The price for Luma USB-C Hub T30 with product ID P01100 is 1256.16 USD.
+[42/100][slang][P01200 OK      ] file_ok=True | Q: P01200 stock me hai? | A: The Luma Phone Charger T40 with product ID P01200 is currently in stock.
+  rate-limited, wait 5s (attempt 1)
+[43/100][slang][P01300 OK      ] file_ok=True | Q: P01300 ki price kitni hai | A: The price for the Luma RAM Module T50 with product ID P01300 is 1422.76 US dollars.
+  rate-limited, wait 5s (attempt 1)
+  rate-limited, wait 10s (attempt 2)
+[44/100][slang][P01400 FAIL    ] file_ok=True | Q: P01400 stock me hai? | A: Ji haan, Luma Cooling Pad T60 yani product P01400 abhi stock me hai aur iski keemat 1233.15 US dollars hai.
+[45/100][slang][P01500 OK      ] file_ok=True | Q: P01500 ki price kitni hai | A: Luma Coffee Maker T70 priced at 1285.04 USD is available for that product ID.
+[46/100][slang][P01600 OK      ] file_ok=True | Q: P01600 stock me hai? | A: The Luma Extension Board T80 with product ID P01600 is currently out of stock. It is priced at 144.04 US dollars.
+[47/100][slang][P01700 OK      ] file_ok=True | Q: P01700 ki price kitni hai | A: Luma Screen Protector T90 ki price 441.40 USD hai.
+[48/100][slang][P01800 OK      ] file_ok=True | Q: P01800 stock me hai? | A: Yes, the Luma Key Holder T10 with product ID P01800 is currently in stock.
+[49/100][slang][P01900 OK      ] file_ok=True | Q: P01900 ki price kitni hai | A: The price of the Luma Gamepad Stand T20, product ID P01900, is 1009.03 US dollars.
+[50/100][slang][P02000 FAIL    ] file_ok=True | Q: P02000 stock me hai? | A: Ji haan, Luma Gaming Desk T30 jiska product ID P02000 hai, woh 461.71 USD ki keemat ke sath stock mein available hai.
+STYLE slang: 20/25 passed
+
+=== STYLE: informal (25) ===
+[51/100][informal][ORD-000001 OK      ] file_ok=True | Q: what's the status of ORD-000001?? | A: The status for order ORD-000001 is in_delivery.
+[52/100][informal][ORD-000010 FAIL    ] file_ok=True | Q: who ordered ORD-000010 | A: That specific order number cannot be determined from the available data.
+[53/100][informal][ORD-000050 OK      ] file_ok=True | Q: what's the status of ORD-000050?? | A: The status of order ORD-000050 is pending.
+[54/100][informal][ORD-000100 FAIL    ] file_ok=True | Q: who ordered ORD-000100 | A: That information cannot be determined from the available data.
+[55/100][informal][ORD-000200 OK      ] file_ok=True | Q: what's the status of ORD-000200?? | A: The status for order ORD-000200 is shipped.
+[56/100][informal][ORD-000300 FAIL    ] file_ok=True | Q: who ordered ORD-000300 | A: The answer cannot be determined from the available data.
+[57/100][informal][ORD-000350 OK      ] file_ok=True | Q: what's the status of ORD-000350?? | A: The status of order ORD-000350 is in delivery.
+[58/100][informal][ORD-000400 FAIL    ] file_ok=True | Q: who ordered ORD-000400 | A: The answer cannot be determined from the available data.
+[59/100][informal][ORD-000500 OK      ] file_ok=True | Q: what's the status of ORD-000500?? | A: The status of order ORD-000500 is available.
+[60/100][informal][ORD-000600 FAIL    ] file_ok=True | Q: who ordered ORD-000600 | A: That order number cannot be determined from the available data.
+  rate-limited, wait 5s (attempt 1)
+[61/100][informal][ORD-000650 OK      ] file_ok=True | Q: what's the status of ORD-000650?? | A: The status for order ORD-000650 is shipped.
+[62/100][informal][ORD-000680 FAIL    ] file_ok=True | Q: who ordered ORD-000680 | A: That order is not present in the available data.
+[63/100][informal][ORD-000700 OK      ] file_ok=True | Q: what's the status of ORD-000700?? | A: The order ORD-000700 for Hira Malik has a status of available.
+[64/100][informal][P01001 OK      ] file_ok=True | Q: how much is P01001 | A: The NovaTech Wireless Earbuds A21 is priced at 50.18 US dollars.
+[65/100][informal][P01050 OK      ] file_ok=True | Q: is P01050 in stock | A: The Luma Mechanical Keyboard J70, which is product P01050, is currently out of stock.
+[66/100][informal][P01100 OK      ] file_ok=True | Q: how much is P01100 | A: The Luma USB-C Hub T30 has a price of 1256.16 USD.
+[67/100][informal][P01200 OK      ] file_ok=True | Q: is P01200 in stock | A: Yes, the Luma Phone Charger T40 with product ID P01200 is currently in stock.
+[68/100][informal][P01300 FAIL    ] file_ok=True | Q: how much is P01300 | A: The answer cannot be determined from the available data since that product ID is not listed in the records.
+[69/100][informal][P01400 OK      ] file_ok=True | Q: is P01400 in stock | A: The Luma Cooling Pad T60, which has the product ID P01400, is currently in stock with a price of 1233.15 dollars.
+[70/100][informal][P01500 FAIL    ] file_ok=True | Q: how much is P01500 | A: The price for product P01500 cannot be determined from the available data.
+[71/100][informal][P01600 OK      ] file_ok=True | Q: is P01600 in stock | A: The Luma Extension Board T80 with product ID P01600 is currently out of stock and is priced at 144.04 dollars.
+[72/100][informal][P01700 OK      ] file_ok=True | Q: how much is P01700 | A: The Luma Screen Protector T90, product ID P01700, is priced at 441.40 dollars and is currently in stock.
+[73/100][informal][P01800 OK      ] file_ok=True | Q: is P01800 in stock | A: Yes, the Luma Key Holder T10 with product ID P01800 is currently in stock and priced at 263.75 dollars.
+[74/100][informal][P01900 FAIL    ] file_ok=True | Q: how much is P01900 | A: The price for product P01900 cannot be determined from the available data.
+[75/100][informal][P02000 OK      ] file_ok=True | Q: is P02000 in stock | A: The Luma Gaming Desk T30, which corresponds to product ID P02000, is currently in stock and priced at 461.71 dollars.
+STYLE informal: 16/25 passed
+
+=== STYLE: tricky (25) ===
+[76/100][tricky][ORD-000001 FAIL    ] file_ok=True | Q: ord 1 sttus?? | A: That order status cannot be determined from the available data.
+[77/100][tricky][ORD-000010 OK      ] file_ok=True | Q: ORD000010 kis ka ord h | A: That order belongs to Noor Butt, and its current status is available.
+[78/100][tricky][ORD-000050 FAIL    ] file_ok=True | Q: ord 50 sttus?? | A: The details for order number 50 cannot be determined from the available data.
+[79/100][tricky][ORD-000100 OK      ] file_ok=True | Q: ORD000100 kis ka ord h | A: Order ID ORD-000100 belongs to Hamza Qureshi, and its current status is pending.
+[80/100][tricky][ORD-000200 FAIL    ] file_ok=True | Q: ord 200 sttus?? | A: The answer cannot be determined from the available data.
+[81/100][tricky][ORD-000300 OK      ] file_ok=True | Q: ORD000300 kis ka ord h | A: Order ORD-000300 belongs to Fatima Butt.
+[82/100][tricky][ORD-000350 FAIL    ] file_ok=True | Q: ord 350 sttus?? | A: The status for order number 350 cannot be determined from the available data.
+[83/100][tricky][ORD-000400 OK      ] file_ok=True | Q: ORD000400 kis ka ord h | A: The order ORD-000400 belongs to Usman Qureshi and has a pending status.
+[84/100][tricky][ORD-000500 OK      ] file_ok=True | Q: ord 500 sttus?? | A: The status for order number 500 cannot be determined from the available data.
+[85/100][tricky][ORD-000600 FAIL    ] file_ok=True | Q: ORD000600 kis ka ord h | A: The answer cannot be determined from the available data.
+[86/100][tricky][ORD-000650 FAIL    ] file_ok=True | Q: ord 650 sttus?? | A: The status for order ID ORD-000650 cannot be determined from the available data.
+[87/100][tricky][ORD-000680 OK      ] file_ok=True | Q: ORD000680 kis ka ord h | A: That order belongs to Noor Ahmed and the current status is pending.
+[88/100][tricky][ORD-000700 OK      ] file_ok=True | Q: ord 700 sttus?? | A: The answer cannot be determined from the available data since order number 700 is not listed in the records.
+[89/100][tricky][P01001 OK      ] file_ok=True | Q: P01001 prce batao?? | A: The price for product P01001, which is the NovaTech Wireless Earbuds A21, is 50.18 US dollars.
+[90/100][tricky][P01050 OK      ] file_ok=True | Q: is P01050 instock kya | A: The Luma Mechanical Keyboard J70, which is product ID P01050, is currently out of stock.
+[91/100][tricky][P01100 OK      ] file_ok=True | Q: P01100 prce batao?? | A: The price for the Luma USB-C Hub T30 with product ID P01100 is 1256.16 USD.
+[92/100][tricky][P01200 OK      ] file_ok=True | Q: is P01200 instock kya | A: Yes, the Luma Phone Charger T40 with product ID P01200 is currently in stock and priced at 704.43 USD.
+[93/100][tricky][P01300 OK      ] file_ok=True | Q: P01300 prce batao?? | A: The price for the Luma RAM Module T50 with product ID P01300 is 1422.76 US dollars.
+[94/100][tricky][P01400 OK      ] file_ok=True | Q: is P01400 instock kya | A: Yes, the Luma Cooling Pad T60, which has the product ID P01400, is currently in stock and priced at 1233.15 USD.
+[95/100][tricky][P01500 OK      ] file_ok=True | Q: P01500 prce batao?? | A: The price for product P01500, which is the Luma Coffee Maker T70, is 1285.04 US dollars.
+[96/100][tricky][P01600 OK      ] file_ok=True | Q: is P01600 instock kya | A: The Luma Extension Board T80 with product ID P01600 is currently out of stock.
+[97/100][tricky][P01700 OK      ] file_ok=True | Q: P01700 prce batao?? | A: The price for the Luma Screen Protector T90, product ID P01700, is 441.40 US dollars.
+[98/100][tricky][P01800 OK      ] file_ok=True | Q: is P01800 instock kya | A: Yes, the Luma Key Holder T10 with product ID P01800 is currently in stock and priced at 263.75 US dollars.
+[99/100][tricky][P01900 OK      ] file_ok=True | Q: P01900 prce batao?? | A: The price for product P01900, which is the Luma Gamepad Stand T20, is 1009.03 US dollars.
+[100/100][tricky][P02000 OK      ] file_ok=True | Q: is P02000 instock kya | A: Yes, the Luma Gaming Desk T30, product ID P02000, is currently in stock and priced at 461.71 dollars.
+STYLE tricky: 19/25 passed
+
+=== SUMMARY ===
+normal: 24/25 answer-correct | file_ok 25/25
+slang: 20/25 answer-correct | file_ok 25/25
+informal: 16/25 answer-correct | file_ok 25/25
+tricky: 19/25 answer-correct | file_ok 25/25
+TOTAL: 79/100
+saved /tmp/eval100_results.json
