@@ -276,3 +276,30 @@ END $$;
 CREATE TRIGGER update_leads_modtime
     BEFORE UPDATE ON leads
     FOR EACH ROW EXECUTE FUNCTION update_modified_column();
+
+-- ============================================================
+-- Embedding (BYOK) presets: saved named connections (per-owner) + per-app
+-- mode columns (local | same | preset). Vectors stay Vector(384); only
+-- models returning 384 dims are allowed (enforced by a probe before save).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS embedding_presets (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name           VARCHAR(100) NOT NULL,
+    base_url       VARCHAR(500),
+    api_key        VARCHAR(255),
+    model          VARCHAR(200),
+    dimension      INT,
+    batch_size     INT DEFAULT 32,
+    pace_seconds   DOUBLE PRECISION DEFAULT 1.5,
+    owner_id       UUID REFERENCES users(id) ON DELETE CASCADE,
+    created_at     TIMESTAMPTZ DEFAULT now(),
+    updated_at     TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_embedding_presets_owner
+    ON embedding_presets(owner_id);
+
+ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_mode VARCHAR(20) DEFAULT 'local';
+ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_preset_id UUID REFERENCES embedding_presets(id) ON DELETE SET NULL;
+ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_model VARCHAR(200);
+ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_reindex_needed BOOLEAN DEFAULT false;

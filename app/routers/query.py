@@ -21,7 +21,7 @@ from app.models import App, GlobalSetting, LlmPreset, Message, UsageLog
 from app.schemas import QueryRequest, QueryResponse, SourceChunk, UsageInfo
 from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
-from app.services.embedding import embed_query
+from app.services.embedding import embed_query, resolve_embedding_config
 from app.services.generation import DEFAULT_SYSTEM_PROMPT, build_context, generate_answer
 from app.services import leadcapture
 from app.services.limits import enforce_query_limits, record_usage
@@ -409,6 +409,9 @@ async def _run_query_impl(
     # Effective LLM connection for this app (per-app override > global settings).
     llm_config = await _resolve_llm_config(db, app)
 
+    # Effective embedding connection for this app (default = local model).
+    emb_config = await resolve_embedding_config(db, app)
+
     # Generation wall-clock budget. Cloud providers get a configurable default
     # (GENERATION_TIMEOUT_SECONDS, 25s) — long enough for a real answer (full
     # context + up to 800 output tokens routinely takes 5-15s on free tiers)
@@ -545,7 +548,7 @@ async def _run_query_impl(
 
     else:
         # 2. Embed Query
-        query_embedding = await embed_query(query_text)
+        query_embedding = await embed_query(query_text, emb_config)
 
         tool_calls_log = None
         gen_error = None
@@ -560,6 +563,7 @@ async def _run_query_impl(
                     query=query_text,
                     query_embedding=query_embedding,
                     llm_config=llm_config,
+                    embedding_config=emb_config,
                     history=history,
                 )
             except Exception as exc:

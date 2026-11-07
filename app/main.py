@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from app.config import get_settings
 from app.database import async_session_factory, close_redis, engine, get_redis
 from app.models import User
-from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, leadcapture, llm_presets, query, stats, users, webhooks
+from app.routers import apps, auth, cache, conversation, dashboard, embedding_presets, files, ingest, leadcapture, llm_presets, query, stats, users, webhooks
 from app.routers.files import MAX_FILES_PER_UPLOAD
 from app.security import (
     ensure_env_admin_synced,
@@ -332,6 +332,44 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not ensure lead capture schema: %s", e)
 
     try:
+        # Embedding (BYOK) presets + per-app embedding mode columns
+        # (idempotent for existing DBs). Additive only.
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS embedding_presets (
+                    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    name           VARCHAR(100) NOT NULL,
+                    base_url       VARCHAR(500),
+                    api_key        VARCHAR(255),
+                    model          VARCHAR(200),
+                    dimension      INT,
+                    batch_size     INT DEFAULT 32,
+                    pace_seconds   DOUBLE PRECISION DEFAULT 1.5,
+                    owner_id       UUID REFERENCES users(id) ON DELETE CASCADE,
+                    created_at     TIMESTAMPTZ DEFAULT now(),
+                    updated_at     TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_embedding_presets_owner ON embedding_presets(owner_id)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_mode VARCHAR(20) DEFAULT 'local'"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_preset_id UUID REFERENCES embedding_presets(id) ON DELETE SET NULL"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_model VARCHAR(200)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_reindex_needed BOOLEAN DEFAULT false"
+            ))
+        logger.info("embedding presets + apps embedding columns ready.")
+    except Exception as e:
+        logger.warning("Could not ensure embedding schema: %s", e)
+
+    try:
         # Seed admin account(s) from .env — ONLY when the username does not
         # exist yet, so passwords changed from the console survive restarts.
         # Recovery: add a NEW pair via ADMIN2_USERNAME/ADMIN2_PASSWORD in .env,
@@ -474,6 +512,8 @@ app.include_router(conversation.router, dependencies=[Depends(require_console_us
 app.include_router(stats.router, dependencies=[Depends(require_console_user)])
 app.include_router(cache.router, dependencies=[Depends(require_console_user)])
 app.include_router(llm_presets.router, dependencies=[Depends(require_console_user)])
+# BYOK embedding presets + per-app embedding mode (console-only; own module).
+app.include_router(embedding_presets.router, dependencies=[Depends(require_console_user)])
 app.include_router(dashboard.router, dependencies=[Depends(require_console_user)])
 # Data Saving / lead capture management (console-only; additive, own module).
 app.include_router(leadcapture.router, dependencies=[Depends(require_console_user)])

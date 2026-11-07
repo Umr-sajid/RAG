@@ -38,12 +38,13 @@ class ProgressReporter:
         )
 
     async def done(self, result: Dict[str, Any]) -> None:
+        doc_id = result.get("document_id")
         await self._store.update(
             self.job_id,
             status="done",
             message=result.get("message", "Done."),
             chunks_created=result.get("chunks_created", 0),
-            document_id=str(result.get("document_id", "")),
+            document_id=str(doc_id) if doc_id else None,
             skipped=bool(result.get("skipped")),
             progress=100,
             updated_at=time.time(),

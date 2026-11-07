@@ -594,6 +594,10 @@
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1.2 6.2 2.6l-1.6.4-1.5-.7-.9 1.6 1.1 1.2v1.8L2.2 8l-1.1 1.2.9 1.6 1.5-.7 1.6.4.8 1.4H8l.8-1.4 1.6-.4 1.5.7.9-1.6L11.7 8l1.1-1.2-.9-1.6-1.5.7-1.6-.4L8 1.2H7Zm1 5.3a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 6h-1v-1h1v1Zm0-3h-1V6.5h1v2.5Z"/></svg>
     <span class="hcta-lbl">API</span>
   </button>
+  <button class="hcta" id="btnEmbedding" title="How your documents are searched — free built-in model or your own API key" aria-label="Embedding settings">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2 14 5.2 8 8.4 2 5.2 8 2Zm0 9.6L2 8.4V12l6 3.2L14 12V8.4L8 11.6Z"/></svg>
+    <span class="hcta-lbl">Embedding</span>
+  </button>
   <button class="hcta" id="btnCurl" title="Ready-made curl commands for the selected app (query + webhook)" aria-label="curl examples">
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm1 2v6h6V5H5Zm1 1h4v4H6V6Z"/></svg>
     <span class="hcta-lbl">curl</span>
@@ -881,6 +885,95 @@
       <button class="btn" id="apiTest" title="Probe this endpoint before saving">Test connection</button>
       <div style="flex:1"></div>
       <button class="btn primary" id="apiSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- embedding settings modal -->
+<div class="scrim" id="embScrim">
+  <div class="modal" style="max-width:560px">
+    <div class="m-head">
+      <span class="m-title" id="embTitle">How your documents are searched</span>
+      <button class="btn sm" id="embClose">Close</button>
+    </div>
+    <div class="m-body" id="embBody" style="display:flex;flex-direction:column;gap:14px;min-height:0">
+      <div class="hint" id="embStatus" style="margin:0">Loading…</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="radio" name="embMode" value="local" style="margin-top:2px">
+          <span><b>Default (Free, included)</b><br><span class="hint">Runs on our servers. Good for most businesses — no key needed.</span></span>
+        </label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="radio" name="embMode" value="same" style="margin-top:2px">
+          <span><b>Use my AI key</b><br><span class="hint">I already pay for AI (ChatGPT, Gemini…). Use that same key for search, so I never pay twice.</span></span>
+        </label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="radio" name="embMode" value="preset" style="margin-top:2px">
+          <span><b>Use a separate search key</b><br><span class="hint">I have a different key just for search. Save it once, reuse everywhere.</span></span>
+        </label>
+      </div>
+
+      <div id="embSamePanel" style="display:none;flex-direction:column;gap:8px">
+        <label for="embSameModel" style="display:block;margin:0">Search model <span class="hint">(from your AI key)</span></label>
+        <div class="combo" id="embSameCombo">
+          <input type="text" class="combo-input" id="embSameModel" spellcheck="false" placeholder="Pick a search model…" autocomplete="off">
+          <button class="combo-btn" id="embSameLoad" title="Load models from your AI connection">⟳</button>
+          <span class="combo-caret">▾</span>
+          <div class="combo-panel">
+            <input type="search" class="combo-search" id="embSameFilter" placeholder="Filter models…" autocomplete="off">
+            <div class="combo-list" id="embSameList"></div>
+          </div>
+        </div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);cursor:pointer">
+          <input type="checkbox" id="embSameOnly" checked> Show only search models
+        </label>
+        <div class="hint" id="embSameHint" style="margin:0"></div>
+      </div>
+
+      <div id="embPresetPanel" style="display:none;flex-direction:column;gap:8px">
+        <div id="embPresetList" style="display:flex;flex-direction:column;gap:6px"></div>
+        <button class="btn sm" id="embPresetAdd" style="align-self:flex-start">＋ Add a connection</button>
+        <div id="embForm" style="display:none;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:10px;padding:12px">
+          <label for="embName" style="display:block;margin:0">Name <span class="hint">(e.g. My OpenAI key)</span></label>
+          <input type="text" id="embName" spellcheck="false" placeholder="e.g. My OpenAI key"
+            style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
+          <label for="embBaseUrl" style="display:block;margin:0">Provider URL <span class="hint">(optional — blank uses the default provider)</span></label>
+          <input type="text" id="embBaseUrl" spellcheck="false" placeholder="default provider"
+            style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text);font-family:ui-monospace,monospace;font-size:12px">
+          <label for="embKey" style="display:block;margin:0">API key</label>
+          <input type="password" id="embKey" spellcheck="false" autocomplete="off" placeholder="Paste your key…"
+            style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text);font-family:ui-monospace,monospace;font-size:12px">
+          <div class="hint" id="embKeyHint" style="display:none;margin:0;color:var(--ok);font-weight:700">✓ Key stored — leave blank to keep it.</div>
+          <label for="embModel" style="display:block;margin:0">Search model</label>
+          <div class="combo" id="embModelCombo">
+            <input type="text" class="combo-input" id="embModel" spellcheck="false" placeholder="Pick a search model…" autocomplete="off">
+            <button class="combo-btn" id="embModelLoad" title="Load models for this connection">⟳</button>
+            <span class="combo-caret">▾</span>
+            <div class="combo-panel">
+              <input type="search" class="combo-search" id="embModelFilter" placeholder="Filter models…" autocomplete="off">
+              <div class="combo-list" id="embModelList"></div>
+            </div>
+          </div>
+          <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);cursor:pointer">
+            <input type="checkbox" id="embModelOnly" checked> Show only search models
+          </label>
+          <div class="hint" id="embModelsHint" style="margin:0"></div>
+        </div>
+      </div>
+
+      <div id="embReindexBanner" style="display:none;border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface2)">
+        <div style="font-weight:700;margin-bottom:4px">One quick step left</div>
+        <div class="hint" style="margin:0 0 8px">Your key is saved. Your existing documents need one quick re-index so search works with the new key (about a minute).</div>
+        <button class="btn primary" id="embReindex">Re-index now</button>
+        <div class="hint" id="embReindexStatus" style="margin:6px 0 0"></div>
+      </div>
+
+      <div id="embResult" style="min-height:16px"></div>
+    </div>
+    <div class="m-foot">
+      <button class="btn danger" id="embDelete" style="display:none">Delete</button>
+      <div style="flex:1"></div>
+      <button class="btn primary" id="embSave">Save</button>
     </div>
   </div>
 </div>
@@ -2546,6 +2639,268 @@ $("btnApi").onclick = async () => {
   openApiModal();
   await refreshApiModalScope();
   await loadApiFields();
+};
+
+/* ================= EMBEDDING (BYOK) — business-simple modal ================= */
+
+let _embPresets = [];
+let _embEditingId = null;   // null = adding a new connection
+let _embSameModels = [];
+let _embModels = [];
+
+const EMB_IS_MODEL = (id) => /(embed|bge|e5|minilm|gte|arctic|nomic|jina|ada-002)/i.test(id || "");
+
+function embToastOk(msg) { toast(msg, "ok"); }
+
+function setEmbMode(mode) {
+  for (const r of document.querySelectorAll('input[name="embMode"]')) r.checked = r.value === mode;
+  $("embSamePanel").style.display = mode === "same" ? "flex" : "none";
+  $("embPresetPanel").style.display = mode === "preset" ? "flex" : "none";
+}
+
+function openEmbModal() { $("embScrim").classList.add("open"); }
+function closeEmbModal() { $("embScrim").classList.remove("open"); closeCombo(); }
+
+function paintEmbList(models, listEl, inputEl, onlyEl) {
+  const filter = (inputEl.closest(".combo")?.querySelector(".combo-search")?.value || "").toLowerCase();
+  const only = onlyEl.checked;
+  let shown = models.filter((m) => (!only || EMB_IS_MODEL(m)) && m.toLowerCase().includes(filter));
+  listEl.innerHTML = shown.length
+    ? shown.map((m) => `<div class="combo-item" data-m="${esc(m)}">${esc(m)}</div>`).join("")
+    : `<div class="combo-empty">${models.length ? "No models match." : "No models loaded. Click ⟳ to load them."}</div>`;
+  listEl.querySelectorAll(".combo-item").forEach((el) => {
+    el.onclick = () => { inputEl.value = el.dataset.m; inputEl.closest(".combo")?.classList.remove("open"); };
+  });
+}
+
+function renderEmbPresets() {
+  const list = $("embPresetList");
+  const activeId = state._appDetail?.embedding_preset_id || null;
+  if (!_embPresets.length) {
+    list.innerHTML = `<div class="hint">No saved connections yet — add one below.</div>`;
+    return;
+  }
+  list.innerHTML = _embPresets.map((p) => {
+    const active = p.id === activeId;
+    return `<div style="display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:8px">
+      <span style="flex:1;min-width:0"><b>${esc(p.name)}</b>${active ? ' <span style="color:var(--ok);font-weight:700">● in use</span>' : ""}<br>
+      <span class="hint">${esc(p.model || "")} ${p.dimension ? "· fits perfectly" : ""} ${p.has_api_key ? "· key ••••" + esc(p.key_last4 || "") : ""}</span></span>
+      ${active ? "" : `<button class="btn sm primary" data-use="${p.id}">Use</button>`}
+      <button class="btn sm" data-edit="${p.id}">Edit</button>
+    </div>`;
+  }).join("");
+  list.querySelectorAll("[data-use]").forEach((b) => {
+    b.onclick = async () => {
+      if (!state.appId) return toast("Select an app first");
+      try {
+        const a = await api("/api/embedding-presets/apps/" + state.appId, {
+          method: "PUT",
+          body: JSON.stringify({ embedding_mode: "preset", embedding_preset_id: b.dataset.use, embedding_model: "" }),
+        });
+        state._appDetail = a; toast("This app now uses that connection", "ok");
+        await loadEmbState();
+      } catch (e) { toast(e.message); }
+    };
+  });
+  list.querySelectorAll("[data-edit]").forEach((b) => {
+    b.onclick = () => {
+      const p = _embPresets.find((x) => x.id === b.dataset.edit);
+      if (!p) return;
+      _embEditingId = p.id;
+      $("embForm").style.display = "flex";
+      $("embName").value = p.name;
+      $("embBaseUrl").value = p.base_url || "";
+      $("embKey").value = "";
+      $("embKey").placeholder = p.has_api_key ? "•••••• (stored — leave blank to keep it)" : "Paste your key…";
+      $("embModel").value = p.model || "";
+      $("embDelete").style.display = "";
+    };
+  });
+}
+
+async function loadEmbState() {
+  if (!state.appId) { $("embStatus").textContent = "Select an app first."; return; }
+  try {
+    const [a, presets] = await Promise.all([
+      api("/apps/" + state.appId),
+      api("/api/embedding-presets"),
+    ]);
+    state._appDetail = a;
+    _embPresets = presets;
+    const mode = a.embedding_mode || "local";
+    setEmbMode(mode);
+    if (mode === "same") $("embSameModel").value = a.embedding_model || "";
+    renderEmbPresets();
+    $("embReindexBanner").style.display = a.embedding_reindex_needed ? "" : "none";
+    const active = _embPresets.find((p) => p.id === a.embedding_preset_id);
+    const modeLabel = mode === "local" ? "Default (Free, included)"
+      : mode === "same" ? `Use my AI key (${a.embedding_model || "pick a model"})`
+      : active ? `Saved connection: ${active.name}` : "Saved connection";
+    $("embStatus").textContent = `Right now: ${modeLabel}.`;
+    $("embTitle").textContent = `How your documents are searched — ${a.name}`;
+  } catch (e) { $("embStatus").textContent = "Could not load: " + e.message; }
+}
+
+$("btnEmbedding").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  openEmbModal();
+  await loadEmbState();
+};
+
+$("embClose").onclick = closeEmbModal;
+$("embScrim").addEventListener("click", (e) => { if (e.target === $("embScrim")) closeEmbModal(); });
+document.querySelectorAll('input[name="embMode"]').forEach((r) => {
+  r.onchange = () => setEmbMode(r.value);
+});
+
+$("embPresetAdd").onclick = () => {
+  _embEditingId = null;
+  $("embForm").style.display = "flex";
+  $("embName").value = ""; $("embBaseUrl").value = ""; $("embKey").value = "";
+  $("embKey").placeholder = "Paste your key…";
+  $("embModel").value = ""; $("embDelete").style.display = "none";
+  $("embKeyHint").style.display = "none";
+};
+
+$("embDelete").onclick = async () => {
+  if (!_embEditingId) return;
+  const p = _embPresets.find((x) => x.id === _embEditingId);
+  if (!p) return;
+  cfDialog("Delete this connection?", `Remove <b>“${esc(p.name)}”</b>? Apps using it fall back to Default. Their data is kept.`, "Delete", "danger", async () => {
+    try {
+      await api("/api/embedding-presets/" + p.id, { method: "DELETE" });
+      toast("Connection deleted", "ok");
+      _embEditingId = null; $("embForm").style.display = "none";
+      await loadEmbState();
+    } catch (e) { toast("Delete failed: " + e.message); }
+  });
+};
+
+$("embModelLoad").onclick = async () => {
+  const base = $("embBaseUrl").value.trim();
+  const key = $("embKey").value.trim();
+  if (!key) { toast("Paste your API key first"); return; }
+  $("embModelsHint").textContent = "Loading models…";
+  try {
+    const r = await api("/api/embedding-presets/models", { method: "POST", body: JSON.stringify({ base_url: base, api_key: key }) });
+    _embModels = r.ok ? (r.models || []) : [];
+    $("embModelsHint").textContent = r.message;
+    paintEmbList(_embModels, $("embModelList"), $("embModel"), $("embModelOnly"));
+  } catch (e) { $("embModelsHint").textContent = e.message; }
+};
+
+$("embSameLoad").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  $("embSameHint").textContent = "Loading models from your AI key…";
+  try {
+    const r = await api("/api/embedding-presets/apps/" + state.appId + "/llm-models", { method: "POST", body: "{}" });
+    _embSameModels = r.ok ? (r.models || []) : [];
+    $("embSameHint").textContent = r.message;
+    paintEmbList(_embSameModels, $("embSameList"), $("embSameModel"), $("embSameOnly"));
+  } catch (e) { $("embSameHint").textContent = e.message; }
+};
+
+$("embModelFilter").addEventListener("input", () => paintEmbList(_embModels, $("embModelList"), $("embModel"), $("embModelOnly")));
+$("embSameFilter").addEventListener("input", () => paintEmbList(_embSameModels, $("embSameList"), $("embSameModel"), $("embSameOnly")));
+$("embModelOnly").onchange = () => paintEmbList(_embModels, $("embModelList"), $("embModel"), $("embModelOnly"));
+$("embSameOnly").onchange = () => paintEmbList(_embSameModels, $("embSameList"), $("embSameModel"), $("embSameOnly"));
+
+$("embReindex").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  const btn = $("embReindex"); const st = $("embReindexStatus");
+  btn.disabled = true; st.textContent = "Starting…";
+  try {
+    const r = await api("/api/embedding-presets/apps/" + state.appId + "/reindex", { method: "POST", body: "{}" });
+    const jobId = r.job_id;
+    for (let i = 0; i < 120; i++) {
+      const j = await api(`/apps/${state.appId}/files/jobs/${jobId}`, { headers: { "X-API-Key": state.apiKey } });
+      st.textContent = j.message || j.status;
+      if (j.status === "done") { toast(j.message || "Done", "ok"); break; }
+      if (j.status === "error") { st.textContent = j.message; break; }
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+    btn.disabled = false;
+    await loadEmbState();
+  } catch (e) { st.textContent = e.message; btn.disabled = false; }
+};
+
+$("embSave").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  const mode = document.querySelector('input[name="embMode"]:checked')?.value || "local";
+  const btn = $("embSave"); const box = $("embResult");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    if (mode === "local") {
+      const a = await api("/api/embedding-presets/apps/" + state.appId, {
+        method: "PUT",
+        body: JSON.stringify({ embedding_mode: "local", embedding_model: "", embedding_preset_id: null }),
+      });
+      state._appDetail = a; toast("Back to Default (Free, included)", "ok");
+      closeEmbModal(); return;
+    }
+    if (mode === "same") {
+      const model = $("embSameModel").value.trim();
+      if (!model) { toast("Pick a search model from the list"); btn.disabled = false; btn.textContent = "Save"; return; }
+      // Prove the model fits using the stored AI credentials (server-side).
+      box.innerHTML = `<div class="hint">Testing the model…</div>`;
+      const t = await api("/api/embedding-presets/apps/" + state.appId + "/test", {
+        method: "POST",
+        body: JSON.stringify({ base_url: "", api_key: "", model }),
+      });
+      if (!t.ok) {
+        box.innerHTML = `<div style="color:var(--err);font-weight:700">● Not saved</div><div class="hint">${esc(t.message)}</div>`;
+        btn.disabled = false; btn.textContent = "Save"; return;
+      }
+      box.innerHTML = `<div style="color:var(--ok);font-weight:700">● Connected — fits perfectly</div><div class="hint">${esc(t.message)}</div>`;
+      const a = await api("/api/embedding-presets/apps/" + state.appId, {
+        method: "PUT",
+        body: JSON.stringify({ embedding_mode: "same", embedding_model: model, embedding_preset_id: null }),
+      });
+      state._appDetail = a;
+      toast("Saved. One quick re-index left before search uses it.", "ok");
+      await loadEmbState();
+      $("embReindexBanner").style.display = "";
+      return;
+    }
+    // preset mode: Test & Save in one flow.
+    const name = $("embName").value.trim();
+    const base = $("embBaseUrl").value.trim();
+    const key = $("embKey").value.trim();
+    const model = $("embModel").value.trim();
+    if (!name) { toast("Give this connection a name (e.g. My OpenAI key)"); btn.disabled = false; btn.textContent = "Save"; return; }
+    if (!model) { toast("Pick a search model from the list"); btn.disabled = false; btn.textContent = "Save"; return; }
+    if (!_embEditingId && !key) { toast("Paste your API key"); btn.disabled = false; btn.textContent = "Save"; return; }
+    box.innerHTML = `<div class="hint">Testing the connection…</div>`;
+    const t = await api("/api/embedding-presets/test", {
+      method: "POST",
+      body: JSON.stringify({ base_url: base, api_key: key, model: model }),
+    });
+    if (!t.ok) {
+      box.innerHTML = `<div style="color:var(--err);font-weight:700">● Not saved</div><div class="hint">${esc(t.message)}</div>`;
+      btn.disabled = false; btn.textContent = "Save"; return;
+    }
+    box.innerHTML = `<div style="color:var(--ok);font-weight:700">● Connected — fits perfectly</div><div class="hint">${esc(t.message)}</div>`;
+    let saved;
+    if (_embEditingId) {
+      const payload = { name, base_url: base, model };
+      if (key) payload.api_key = key;
+      saved = await api("/api/embedding-presets/" + _embEditingId, { method: "PUT", body: JSON.stringify(payload) });
+    } else {
+      saved = await api("/api/embedding-presets", { method: "POST", body: JSON.stringify({ name, base_url: base, api_key: key, model }) });
+    }
+    const a = await api("/api/embedding-presets/apps/" + state.appId, {
+      method: "PUT",
+      body: JSON.stringify({ embedding_mode: "preset", embedding_preset_id: saved.id, embedding_model: "" }),
+    });
+    state._appDetail = a;
+    toast("Saved. One quick re-index left before search uses it.", "ok");
+    $("embForm").style.display = "none";
+    await loadEmbState();
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--err)">● ${esc(e.message)}</div>`;
+    toast("Save failed: " + e.message);
+  }
+  btn.disabled = false; btn.textContent = "Save";
 };
 
 $("btnEnabledApp").onclick = async () => {

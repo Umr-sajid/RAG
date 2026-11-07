@@ -99,6 +99,9 @@ class AppUpdate(BaseModel):
     llm_model: Optional[str] = Field(None, max_length=200, description="Per-app LLM model override; empty string clears the override")
     llm_connection: Optional[str] = Field(None, pattern="^(cloud|local)$", description="'cloud' or 'local' connection mode")
     llm_preset_id: Optional[UUID] = Field(None, description="Assign a saved preset (clears the per-app llm_* fields); null unassigns")
+    embedding_mode: Optional[str] = Field(None, pattern="^(local|same|preset)$", description="How embeddings are produced: 'local' = built-in free model; 'same' = reuse this app's AI key with an embedding model; 'preset' = a saved embedding connection")
+    embedding_preset_id: Optional[UUID] = Field(None, description="Saved embedding connection for this app when mode is 'preset'; null unassigns")
+    embedding_model: Optional[str] = Field(None, max_length=200, description="Embedding model name override (used in 'same'/'preset' modes)")
     enabled: Optional[bool] = Field(None, description="Set False to disable the app (no answers), True to re-enable")
 
 
@@ -124,6 +127,10 @@ class AppResponse(BaseModel):
     llm_model: Optional[str] = None
     llm_connection: Optional[str] = None
     llm_preset_id: Optional[UUID] = None
+    embedding_mode: str = "local"
+    embedding_preset_id: Optional[UUID] = None
+    embedding_model: Optional[str] = None
+    embedding_reindex_needed: bool = False
     enabled: bool = True
     api_key: str
     owner_id: Optional[UUID] = None
@@ -213,6 +220,63 @@ class LLMModelsResult(BaseModel):
     ok: bool
     message: str
     models: List[str] = Field(default_factory=list)
+
+
+# Embedding (BYOK) Schemas — saved named connections + per-app mode.
+class EmbeddingPresetCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    base_url: Optional[str] = Field(None, max_length=500, description="Provider OpenAI-compatible base URL; empty uses the default provider")
+    api_key: str = Field(..., min_length=1, max_length=255)
+    model: str = Field(..., min_length=1, max_length=200)
+
+
+class EmbeddingPresetUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    base_url: Optional[str] = Field(None, max_length=500)
+    api_key: Optional[str] = Field(None, max_length=255, description="Omitted/empty keeps the stored key")
+    model: Optional[str] = Field(None, min_length=1, max_length=200)
+
+
+class EmbeddingPresetResponse(BaseModel):
+    id: UUID
+    name: str
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    dimension: Optional[int] = None
+    batch_size: int = 32
+    pace_seconds: float = 1.5
+    has_api_key: bool = False
+    key_last4: Optional[str] = None
+    owner_id: Optional[UUID] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class EmbeddingModelsRequest(BaseModel):
+    base_url: str = Field(default="", max_length=500, description="OpenAI-compatible base URL; empty uses the default provider")
+    api_key: str = Field(default="", max_length=255)
+
+
+class EmbeddingModelsResult(BaseModel):
+    ok: bool
+    message: str
+    models: List[str] = Field(default_factory=list)
+
+
+class EmbeddingTestRequest(BaseModel):
+    base_url: str = Field(default="", max_length=500)
+    api_key: str = Field(default="", max_length=255)
+    model: str = Field(..., min_length=1, max_length=200)
+
+
+class EmbeddingTestResult(BaseModel):
+    ok: bool
+    message: str
+    latency_ms: Optional[int] = None
+    dimension: Optional[int] = None
 
 
 # Ingestion Schemas

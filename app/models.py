@@ -125,6 +125,22 @@ class App(Base):
         ForeignKey("sheet_connections.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # --- Embedding (BYOK) settings. ``embedding_mode`` selects how document
+    # and query embeddings are produced for this app: 'local' = built-in
+    # BGE-small (default, unchanged behavior), 'same' = reuse this app's AI
+    # (LLM) connection credentials but with an embedding model, 'preset' =
+    # a saved EmbeddingPreset. ``embedding_reindex_needed`` is set whenever
+    # the mode/model changes: existing chunks keep their old vectors until
+    # the user runs "Re-embed all documents" (vectors only, chunks and
+    # documents are never touched).
+    embedding_mode: Mapped[str] = mapped_column(VARCHAR(20), default="local")
+    embedding_preset_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("embedding_presets.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    embedding_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    embedding_reindex_needed: Mapped[bool] = mapped_column(BOOLEAN, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -300,6 +316,41 @@ class LlmPreset(Base):
     )
 
 
+class EmbeddingPreset(Base):
+    """Named, reusable BYOK embedding connection (e.g. "My OpenAI key").
+
+    Mirrors LlmPreset: one preset can drive many apps, admins see all,
+    customers see only their own. Only models whose output dimension is
+    384 (or which accept dimension reduction to 384) are allowed — the
+    router enforces this with a probe before saving.
+    """
+
+    __tablename__ = "embedding_presets"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(VARCHAR(100), nullable=False)
+    base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
+    api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    dimension: Mapped[Optional[int]] = mapped_column(INTEGER, nullable=True)
+    batch_size: Mapped[int] = mapped_column(INTEGER, default=32)
+    pace_seconds: Mapped[float] = mapped_column(FLOAT, default=1.5)
+    owner_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        comment="Owning SaaS user. NULL = platform-owned (legacy).",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class GlobalSetting(Base):
     """Singleton row of global LLM configuration used when a specific app does
     not override its own LLM connection (base URL / API key / model).
@@ -308,7 +359,6 @@ class GlobalSetting(Base):
     """
 
     __tablename__ = "global_settings"
-
     id: Mapped[bool] = mapped_column(BOOLEAN, primary_key=True, default=True)
     llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
     llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)

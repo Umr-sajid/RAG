@@ -142,7 +142,7 @@ async def index_text(
             progress=pct,
         )
 
-    embeddings = await embed_texts(contents_to_embed, progress_cb=embed_progress)
+    embeddings = await embed_texts(contents_to_embed, progress_cb=embed_progress, app=app, db=db)
 
     parent_map: dict[str, Chunk] = {}
     chunk_models: list[Chunk] = []

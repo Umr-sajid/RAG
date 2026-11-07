@@ -56,6 +56,7 @@ async def agentic_query(
     query: str,
     query_embedding: List[float],
     llm_config: dict | None = None,
+    embedding_config: dict | None = None,
     history: str = "",
 ) -> dict[str, Any]:
     """Execute Agentic RAG workflow.
@@ -148,7 +149,7 @@ async def agentic_query(
                 tool_calls_log.append(sq)
                 logger.info("Agentic tool call sub-query: %s", sq)
 
-                sq_embedding = await embed_query(sq)
+                sq_embedding = await embed_query(sq, embedding_config)
                 sq_candidates, _ = await hybrid_search(
                     db=db,
                     app_id=app.id,
