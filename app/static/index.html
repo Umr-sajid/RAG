@@ -367,14 +367,16 @@
   .combo .combo-input {
     width: 100%; background: var(--surface2); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px;
-    padding: 8px 34px 8px 10px; font-size: 13px; outline: none;
+    padding: 8px 70px 8px 10px; font-size: 13px; outline: none;
     font-family: ui-monospace, monospace; font-size: 12px;
   }
   .combo .combo-input:focus { border-color: var(--muted); }
   .combo .combo-caret {
-    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-    font-size: 11px; color: var(--muted); pointer-events: none;
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    font-size: 13px; color: var(--muted); background: transparent; border: none;
+    cursor: pointer; padding: 6px 10px; min-width: 34px; min-height: 34px;
   }
+  .combo .combo-caret:hover { color: var(--text); }
   .combo .combo-panel {
     position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60;
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -401,8 +403,8 @@
   .combo .combo-action:disabled { opacity: .45; cursor: not-allowed; }
   .combo .combo-loading { padding: 10px; font-size: 12px; color: var(--muted); text-align: center; }
   .combo .combo-btn {
-    position: absolute; right: 22px; top: 50%; transform: translateY(-50%);
-    background: transparent; border: none; color: var(--muted); font-size: 12px; cursor: pointer; padding: 2px 4px;
+    position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+    background: transparent; border: none; color: var(--muted); font-size: 14px; cursor: pointer; padding: 8px 10px; min-width: 36px; min-height: 36px;
   }
   .combo .combo-btn:hover { color: var(--text); }
 
@@ -869,7 +871,7 @@
         <div class="combo" id="apiModelCombo">
           <input type="text" class="combo-input" id="apiModel" list="apiModelList" spellcheck="false" placeholder="Select or type a model…" autocomplete="off">
           <button class="combo-btn" id="apiModelRefresh" title="Fetch models from this connection">⟳</button>
-          <span class="combo-caret">▾</span>
+          <button type="button" class="combo-caret" aria-label="Show models">▾</button>
           <div class="combo-panel">
             <input type="search" class="combo-search" id="apiModelFilter" placeholder="Filter models…" autocomplete="off">
             <div class="combo-list" id="apiModelList"></div>
@@ -918,7 +920,7 @@
         <div class="combo" id="embSameCombo">
           <input type="text" class="combo-input" id="embSameModel" spellcheck="false" placeholder="Pick a search model…" autocomplete="off">
           <button class="combo-btn" id="embSameLoad" title="Load models from your AI connection">⟳</button>
-          <span class="combo-caret">▾</span>
+          <button type="button" class="combo-caret" aria-label="Show models">▾</button>
           <div class="combo-panel">
             <input type="search" class="combo-search" id="embSameFilter" placeholder="Filter models…" autocomplete="off">
             <div class="combo-list" id="embSameList"></div>
@@ -948,7 +950,7 @@
           <div class="combo" id="embModelCombo">
             <input type="text" class="combo-input" id="embModel" spellcheck="false" placeholder="Pick a search model…" autocomplete="off">
             <button class="combo-btn" id="embModelLoad" title="Load models for this connection">⟳</button>
-            <span class="combo-caret">▾</span>
+            <button type="button" class="combo-caret" aria-label="Show models">▾</button>
             <div class="combo-panel">
               <input type="search" class="combo-search" id="embModelFilter" placeholder="Filter models…" autocomplete="off">
               <div class="combo-list" id="embModelList"></div>
@@ -2311,7 +2313,7 @@ function renderModelList() {
     return;
   }
   list.innerHTML = matches.map(m =>
-    `<div class="combo-item${m === cur ? " sel" : ""}" data-model="${esc(m)}">${esc(m)}</div>`
+    `<div class="combo-item${m === cur ? " sel" : ""}" data-model="${esc(m)}">${esc((m || "").replace(/^models\//, ""))}</div>`
   ).join("");
 }
 function openCombo() { $("apiModelCombo").classList.add("open"); $("apiModelFilter").value = ""; renderModelList(); setTimeout(() => $("apiModelFilter").focus(), 0); }
@@ -2357,6 +2359,9 @@ async function fetchApiModels(showResult = true) {
   }
   _apiBusy = false;
   renderModelList();
+  // Auto-open the list so the user sees what was fetched (was hidden before).
+  openCombo();
+  $("apiModelCombo").scrollIntoView({ block: "nearest" });
 }
 $("apiModelLoad").onclick = () => fetchApiModels(true);
 $("apiModelRefresh").onclick = () => fetchApiModels(true);
@@ -2649,6 +2654,33 @@ let _embSameModels = [];
 let _embModels = [];
 
 const EMB_IS_MODEL = (id) => /(embed|bge|e5|minilm|gte|arctic|nomic|jina|ada-002)/i.test(id || "");
+const EMB_DISPLAY = (id) => (id || "").replace(/^models\//, "");
+
+/* Combo open/close wiring shared by every model picker in this console.
+   The panel only shows with .open — clicking the input or the ▾ button
+   opens it, clicking outside or pressing Esc closes it. */
+function initCombo(id) {
+  const box = $(id);
+  if (!box) return;
+  const input = box.querySelector(".combo-input");
+  const open = () => { box.classList.add("open"); const f = box.querySelector(".combo-search"); if (f) setTimeout(() => f.focus(), 0); };
+  input?.addEventListener("click", open);
+  box.querySelector(".combo-caret")?.addEventListener("click", (e) => { e.stopPropagation(); box.classList.toggle("open"); });
+  box.querySelector(".combo-search")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const first = box.querySelector(".combo-item");
+      if (first && input) { input.value = first.dataset.m; box.classList.remove("open"); }
+    }
+  });
+}
+document.addEventListener("click", (e) => {
+  document.querySelectorAll(".combo.open").forEach((cb) => { if (!cb.contains(e.target)) cb.classList.remove("open"); });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") document.querySelectorAll(".combo.open").forEach((cb) => cb.classList.remove("open"));
+});
+initCombo("embSameCombo");
+initCombo("embModelCombo");
 
 function embToastOk(msg) { toast(msg, "ok"); }
 
@@ -2665,12 +2697,22 @@ function paintEmbList(models, listEl, inputEl, onlyEl) {
   const filter = (inputEl.closest(".combo")?.querySelector(".combo-search")?.value || "").toLowerCase();
   const only = onlyEl.checked;
   let shown = models.filter((m) => (!only || EMB_IS_MODEL(m)) && m.toLowerCase().includes(filter));
-  listEl.innerHTML = shown.length
-    ? shown.map((m) => `<div class="combo-item" data-m="${esc(m)}">${esc(m)}</div>`).join("")
-    : `<div class="combo-empty">${models.length ? "No models match." : "No models loaded. Click ⟳ to load them."}</div>`;
-  listEl.querySelectorAll(".combo-item").forEach((el) => {
-    el.onclick = () => { inputEl.value = el.dataset.m; inputEl.closest(".combo")?.classList.remove("open"); };
-  });
+  if (!models.length) {
+    listEl.innerHTML = `<div class="combo-empty">No models loaded. Click ⟳ to load them for this connection.</div>`;
+  } else if (!shown.length) {
+    listEl.innerHTML = only
+      ? `<div class="combo-empty">None of the ${models.length} models look like search models. <button type="button" class="btn sm" data-showall="1">Show all models</button></div>`
+      : `<div class="combo-empty">No models match “${esc(filter)}”.</div>`;
+    const b = listEl.querySelector("[data-showall]");
+    if (b) b.onclick = () => { onlyEl.checked = false; paintEmbList(models, listEl, inputEl, onlyEl); };
+  } else {
+    listEl.innerHTML = shown.map((m) => `<div class="combo-item" data-m="${esc(m)}">${esc(EMB_DISPLAY(m))}</div>`).join("");
+    listEl.querySelectorAll(".combo-item").forEach((el) => {
+      el.onclick = () => { inputEl.value = el.dataset.m; inputEl.closest(".combo")?.classList.remove("open"); };
+    });
+  }
+  const box = inputEl.closest(".combo");
+  if (box) { box.classList.add("open"); box.scrollIntoView({ block: "nearest" }); }
 }
 
 function renderEmbPresets() {
@@ -2784,7 +2826,10 @@ $("embModelLoad").onclick = async () => {
   try {
     const r = await api("/api/embedding-presets/models", { method: "POST", body: JSON.stringify({ base_url: base, api_key: key }) });
     _embModels = r.ok ? (r.models || []) : [];
-    $("embModelsHint").textContent = r.message;
+    const embN = _embModels.filter(EMB_IS_MODEL).length;
+    $("embModelsHint").textContent = r.ok
+      ? `${r.models.length} models found · ${embN} look like search models`
+      : r.message;
     paintEmbList(_embModels, $("embModelList"), $("embModel"), $("embModelOnly"));
   } catch (e) { $("embModelsHint").textContent = e.message; }
 };
@@ -2795,7 +2840,17 @@ $("embSameLoad").onclick = async () => {
   try {
     const r = await api("/api/embedding-presets/apps/" + state.appId + "/llm-models", { method: "POST", body: "{}" });
     _embSameModels = r.ok ? (r.models || []) : [];
-    $("embSameHint").textContent = r.message;
+    const embN = _embSameModels.filter(EMB_IS_MODEL).length;
+    if (r.ok && embN === 0 && _embSameModels.length) {
+      $("embSameHint").innerHTML = `Found ${_embSameModels.length} models, but none look like search models — this AI key doesn't offer them. ` +
+        `<button type="button" class="btn sm" id="embGoPreset">Use a separate search key</button>`;
+      const g = $("embGoPreset");
+      if (g) g.onclick = () => { document.querySelector('input[name="embMode"][value="preset"]').checked = true; setEmbMode("preset"); };
+    } else {
+      $("embSameHint").textContent = r.ok
+        ? `${r.models.length} models found · ${embN} look like search models`
+        : r.message;
+    }
     paintEmbList(_embSameModels, $("embSameList"), $("embSameModel"), $("embSameOnly"));
   } catch (e) { $("embSameHint").textContent = e.message; }
 };
