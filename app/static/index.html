@@ -363,27 +363,30 @@
   .tt { font-size: 11px; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* ---------- LLM model combobox ---------- */
-  .combo { position: relative; }
+  .combo { position: relative; white-space: normal; }
   .combo .combo-input {
+    display: block;
     width: 100%; background: var(--surface2); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px;
-    padding: 8px 70px 8px 10px; font-size: 13px; outline: none;
+    padding: 8px 80px 8px 10px; outline: none;
     font-family: ui-monospace, monospace; font-size: 12px;
   }
   .combo .combo-input:focus { border-color: var(--muted); }
   .combo .combo-caret {
     position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
     font-size: 13px; color: var(--muted); background: transparent; border: none;
     cursor: pointer; padding: 6px 10px; min-width: 34px; min-height: 34px;
   }
   .combo .combo-caret:hover { color: var(--text); }
   .combo .combo-panel {
-    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60;
+    position: absolute; left: 0; right: 0; top: 100%; z-index: 60;
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0,0,0,.35); overflow: hidden; display: none;
   }
   .combo.open .combo-panel { display: block; }
   .combo .combo-search {
+    display: block;
     width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid var(--border);
     background: var(--surface2); color: var(--text); padding: 8px 10px; font-size: 12px; outline: none;
   }
@@ -404,6 +407,7 @@
   .combo .combo-loading { padding: 10px; font-size: 12px; color: var(--muted); text-align: center; }
   .combo .combo-btn {
     position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
     background: transparent; border: none; color: var(--muted); font-size: 14px; cursor: pointer; padding: 8px 10px; min-width: 36px; min-height: 36px;
   }
   .combo .combo-btn:hover { color: var(--text); }
@@ -898,7 +902,7 @@
       <span class="m-title" id="embTitle">How your documents are searched</span>
       <button class="btn sm" id="embClose">Close</button>
     </div>
-    <div class="m-body" id="embBody" style="display:flex;flex-direction:column;gap:14px;min-height:0">
+    <div class="m-body" id="embBody" style="display:flex;flex-direction:column;gap:14px;min-height:0;white-space:normal">
       <div class="hint" id="embStatus" style="margin:0">Loading…</div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
