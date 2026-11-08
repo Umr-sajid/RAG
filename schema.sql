@@ -303,3 +303,16 @@ ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_mode VARCHAR(20) DEFAULT 'lo
 ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_preset_id UUID REFERENCES embedding_presets(id) ON DELETE SET NULL;
 ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_model VARCHAR(200);
 ALTER TABLE apps ADD COLUMN IF NOT EXISTS embedding_reindex_needed BOOLEAN DEFAULT false;
+
+-- Per-user default AI connection ("Same AI for ALL MY apps").
+-- Each console user brings their own BYOK connection that answers for every
+-- app they own whose preset / per-app custom setting is unset. The key is
+-- never returned (masked as has_api_key); rows are strictly per-user.
+CREATE TABLE IF NOT EXISTS user_llm_settings (
+    user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    llm_base_url VARCHAR(500),
+    llm_api_key  VARCHAR(255),
+    llm_model    VARCHAR(200),
+    llm_connection VARCHAR(10),
+    updated_at   TIMESTAMPTZ DEFAULT now()
+);

@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from app.config import get_settings
 from app.database import async_session_factory, close_redis, engine, get_redis
 from app.models import User
-from app.routers import apps, auth, cache, conversation, dashboard, embedding_presets, files, ingest, leadcapture, llm_presets, query, stats, users, webhooks
+from app.routers import apps, auth, cache, conversation, dashboard, embedding_presets, files, ingest, leadcapture, llm_presets, query, stats, user_llm_settings, users, webhooks
 from app.routers.files import MAX_FILES_PER_UPLOAD
 from app.security import (
     ensure_env_admin_synced,
@@ -205,6 +205,24 @@ async def lifespan(app: FastAPI):
         logger.info("llm_presets table + apps.llm_preset_id ready.")
     except Exception as e:
         logger.warning("Could not ensure llm presets schema: %s", e)
+
+    try:
+        # Per-user default AI connection ("Same AI for ALL MY apps") + the
+        # multi-tenant BYOK rule: every user brings their own key.
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS user_llm_settings (
+                    user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    llm_base_url VARCHAR(500),
+                    llm_api_key VARCHAR(255),
+                    llm_model   VARCHAR(200),
+                    llm_connection VARCHAR(10),
+                    updated_at  TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+        logger.info("user_llm_settings table ready.")
+    except Exception as e:
+        logger.warning("Could not ensure user_llm_settings table: %s", e)
 
     try:
         # Ensure per-app enabled toggle (idempotent for existing DBs).
@@ -512,6 +530,8 @@ app.include_router(conversation.router, dependencies=[Depends(require_console_us
 app.include_router(stats.router, dependencies=[Depends(require_console_user)])
 app.include_router(cache.router, dependencies=[Depends(require_console_user)])
 app.include_router(llm_presets.router, dependencies=[Depends(require_console_user)])
+# Per-user default AI connection ("Same AI for ALL MY apps") — the BYOK rule.
+app.include_router(user_llm_settings.router, dependencies=[Depends(require_console_user)])
 # BYOK embedding presets + per-app embedding mode (console-only; own module).
 app.include_router(embedding_presets.router, dependencies=[Depends(require_console_user)])
 app.include_router(dashboard.router, dependencies=[Depends(require_console_user)])

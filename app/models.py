@@ -369,6 +369,31 @@ class GlobalSetting(Base):
     )
 
 
+class UserLlmSetting(Base):
+    """Per-user default AI connection ("Same AI for ALL MY apps").
+
+    Each console user (customer and admin) brings one BYOK connection that
+    answers for every app they own whose preset/custom setting is unset.
+    Owner row only: endpoints never expose the key and never cross users —
+    an admin cannot read another user's row either.
+    """
+
+    __tablename__ = "user_llm_settings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    llm_base_url: Mapped[Optional[str]] = mapped_column(VARCHAR(500), nullable=True)
+    llm_api_key: Mapped[Optional[str]] = mapped_column(VARCHAR(255), nullable=True)
+    llm_model: Mapped[Optional[str]] = mapped_column(VARCHAR(200), nullable=True)
+    llm_connection: Mapped[Optional[str]] = mapped_column(VARCHAR(10), nullable=True, comment="'cloud' or 'local'")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class LeadField(Base):
     """One required/optional data slot a company wants the bot to collect.
 

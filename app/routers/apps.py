@@ -105,6 +105,10 @@ async def create_app(
         cache_enabled=payload.cache_enabled,
         owner_id=user.id,
         llm_preset_id=preset_id,
+        # Blackout sentinel: the app answers nothing until its owner picks an
+        # AI in the console (preset / per-app custom / per-user default) —
+        # there is no house fallback. Any explicit AI save clears it.
+        llm_connection=None if preset_id else "none",
     )
 
     db.add(app)

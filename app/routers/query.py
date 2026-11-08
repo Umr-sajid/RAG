@@ -17,7 +17,7 @@ from tenacity import RetryError
 from app.auth import verify_api_key
 from app.config import get_settings
 from app.database import get_db, get_redis
-from app.models import App, GlobalSetting, LlmPreset, Message, UsageLog
+from app.models import App, LlmPreset, Message, UsageLog, UserLlmSetting
 from app.schemas import QueryRequest, QueryResponse, SourceChunk, UsageInfo
 from app.services.agentic import agentic_query
 from app.services.caching import get_cached_response, set_cached_response
@@ -57,9 +57,10 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
     """Resolve the effective LLM connection for an app.
 
     Precedence: assigned preset (app.llm_preset_id) -> per-app override
-    (app.llm_*) -> global "same API for all apps" setting
-    (global_settings singleton) -> environment defaults (None here, so
-    the generation service falls back to its own defaults).
+    (app.llm_*) -> the OWNING user's per-user default
+    (``user_llm_settings`` — "Same AI for ALL MY apps", their own BYOK key)
+    -> None (the caller turns this into HTTP 403: everyone must bring their
+    own key; there is no house/global fallback any more).
 
     ``llm_connection`` makes cloud/local mutually exclusive:
     - "cloud" → the API key is used and base_url is left empty so the
@@ -67,9 +68,11 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
     - "local"  → the base_url is used and api_key is left empty.
 
     Returns a dict with keys base_url / api_key / model (only populated keys),
-    or None when no DB-level override exists.
+    or None when the app's owner configured nothing.
     """
     def _pick(row) -> Optional[dict]:
+        if row is None:
+            return None
         conn = getattr(row, "llm_connection", None)
         if conn == "local":
             if not getattr(row, "llm_base_url", None):
@@ -84,6 +87,9 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
                 cfg["base_url"] = row.llm_base_url
             return cfg
         # Legacy rows without llm_connection: infer from what is populated.
+        # ('none' is the blackout sentinel — never resolves to a connection.)
+        if conn == "none":
+            return None
         base_url = getattr(row, "llm_base_url", None)
         api_key = getattr(row, "llm_api_key", None)
         if base_url and api_key:
@@ -108,13 +114,18 @@ async def _resolve_llm_config(db: AsyncSession, app: App) -> Optional[dict]:
     pick = _pick(app)
     if pick:
         return pick
-    try:
-        stmt = select(GlobalSetting).where(GlobalSetting.id.is_(True))
-        row = (await db.execute(stmt)).scalar_one_or_none()
-    except Exception:  # noqa: BLE001
-        row = None
-    if row:
-        return _pick(row)
+    # The owning user's per-user default ("Same AI for ALL MY apps").
+    owner_id = getattr(app, "owner_id", None)
+    if owner_id:
+        try:
+            stmt = select(UserLlmSetting).where(UserLlmSetting.user_id == owner_id)
+            row = (await db.execute(stmt)).scalar_one_or_none()
+        except Exception:  # noqa: BLE001
+            row = None
+        else:
+            pick = _pick(row)
+            if pick:
+                return pick
     return None
 
 # High-stakes policy language. Anything matching is routed straight to the
@@ -406,8 +417,15 @@ async def _run_query_impl(
     # canned "couldn't find anything" message.
     greeting_intent = bool(_GREETING_RE.match(query_text))
 
-    # Effective LLM connection for this app (per-app override > global settings).
+    # Effective LLM connection for this app. Everyone must bring their own
+    # key: preset -> per-app custom -> owner's "Same AI for ALL MY apps"
+    # default — otherwise Hard 403 (no house/global fallback exists).
     llm_config = await _resolve_llm_config(db, app)
+    if not llm_config:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No AI selected for this app — pick one of your saved connections in AI Settings (top-bar API button).",
+        )
 
     # Effective embedding connection for this app (default = local model).
     emb_config = await resolve_embedding_config(db, app)
