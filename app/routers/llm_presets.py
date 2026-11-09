@@ -21,8 +21,11 @@ from app.schemas import (
     LlmPresetCreate,
     LlmPresetResponse,
     LlmPresetUpdate,
+    LLMModelsResult,
+    LLMTestResult,
 )
 from app.security import ensure_app_access, is_admin, require_console_user
+from app.services.generation import list_llm_models, test_llm_connection
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +190,44 @@ async def delete_preset(
     await db.commit()
     logger.info("User %s deleted LLM preset '%s'.", user.username, preset.name)
     return None
+
+
+@router.post("/{preset_id}/test", response_model=LLMTestResult)
+async def test_preset(
+    preset_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Probe this saved connection with its OWN stored credentials.
+
+    The console never sees the stored key, so editing the model/URL used to
+    force re-typing it. This probes server-side instead — same BYOK pattern
+    as the embedding presets' test endpoints.
+    """
+    preset = await _get_visible_or_404(preset_id, db, user)
+    base = preset.llm_base_url or ""
+    key = preset.llm_api_key or ""
+    if preset.llm_connection == "cloud" and not key.strip():
+        return LLMTestResult(connected=False, message="This saved connection has no API key stored — paste one first.", latency_ms=None)
+    if preset.llm_connection == "local" and not base.strip():
+        return LLMTestResult(connected=False, message="This saved connection has no server URL stored.", latency_ms=None)
+    connected, message, latency_ms = await test_llm_connection(base, key, preset.llm_model or "", preset.llm_connection or "cloud")
+    return LLMTestResult(connected=connected, message=message, latency_ms=latency_ms)
+
+
+@router.post("/{preset_id}/models", response_model=LLMModelsResult)
+async def list_preset_models(
+    preset_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_console_user),
+):
+    """Fetch model IDs from this saved connection using its stored key.
+
+    Same guarantees as /test above: the key never leaves the server.
+    """
+    preset = await _get_visible_or_404(preset_id, db, user)
+    ok, message, models = await list_llm_models(preset.llm_base_url or "", preset.llm_api_key or "", preset.llm_connection or "cloud")
+    return LLMModelsResult(ok=ok, message=message, models=models)
 
 
 @router.get("/{preset_id}/apps")

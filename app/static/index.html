@@ -2337,16 +2337,19 @@ async function fetchApiModels(showResult = true) {
   const base = apiConnUrl();
   const key = $("apiLlmKey").value.trim();
   const hint = $("apiModelsHint");
-  if (_apiMode === "cloud") {
-    if (!key) { if (showResult) hint.innerHTML = `<span style="color:var(--muted)">Enter your API key, then load models.</span>`; return; }
-  } else {
-    if (!base) { if (showResult) hint.innerHTML = `<span style="color:var(--muted)">Enter the local Base URL, then load models.</span>`; return; }
+  // Saved connection + no re-typed key → probe with the stored key, server-side.
+  const useStored = $("apiScope").value === "preset" && !!_apiEditingId && !key;
+  if (!useStored) {
+    if (_apiMode === "cloud" && !key) { if (showResult) hint.innerHTML = `<span style="color:var(--muted)">Enter your API key, then load models.</span>`; return; }
+    if (_apiMode === "local" && !base) { if (showResult) hint.innerHTML = `<span style="color:var(--muted)">Enter the local Base URL, then load models.</span>`; return; }
   }
   _apiBusy = true;
   renderModelList();
   if (showResult) hint.innerHTML = "Fetching models…";
   try {
-    const r = await api("/apps/llm-models", { method: "POST", body: JSON.stringify({ connection: _apiMode, base_url: base, api_key: key }) });
+    const r = useStored
+      ? await api("/api/llm-presets/" + _apiEditingId + "/models", { method: "POST", body: "{}" })
+      : await api("/apps/llm-models", { method: "POST", body: JSON.stringify({ connection: _apiMode, base_url: base, api_key: key }) });
     _apiModels = r.ok ? (r.models || []) : [];
     if (r.ok && _apiModels.length && !$("apiModel").value.trim()) $("apiModel").value = _apiModels[0];
     hint.innerHTML = r.ok
@@ -2598,15 +2601,22 @@ $("apiScrim").addEventListener("click", (e) => { if (e.target === $("apiScrim"))
 $("apiTest").onclick = async () => {
   const btn = $("apiTest");
   const box = $("apiTestResult");
+  const scope = $("apiScope").value;
   const base = apiConnUrl();
   const key = $("apiLlmKey").value.trim();
   const model = $("apiModel").value.trim();
-  if (_apiMode === "cloud" && !key) { toast("Enter your API key first"); return; }
-  if (_apiMode === "local" && !base) { toast("Enter the local Base URL first"); return; }
+  // Saved connection + no re-typed key → probe with the stored key, server-side.
+  const useStored = scope === "preset" && !!_apiEditingId && !key;
+  if (!useStored) {
+    if (_apiMode === "cloud" && !key) { toast("Enter your API key first"); return; }
+    if (_apiMode === "local" && !base) { toast("Enter the local Base URL first"); return; }
+  }
   btn.disabled = true; btn.textContent = "Testing…";
-  box.innerHTML = `<div class="hint">Probing ${esc(_apiMode === "cloud" ? (base || "default provider") : base)}…</div>`;
+  box.innerHTML = `<div class="hint">Probing ${esc(useStored ? "this saved connection" : (_apiMode === "cloud" ? (base || "default provider") : base))}…</div>`;
   try {
-    const t = await api("/apps/llm-test", { method: "POST", body: JSON.stringify({ connection: _apiMode, base_url: base, api_key: key, model }) });
+    const t = useStored
+      ? await api("/api/llm-presets/" + _apiEditingId + "/test", { method: "POST", body: "{}" })
+      : await api("/apps/llm-test", { method: "POST", body: JSON.stringify({ connection: _apiMode, base_url: base, api_key: key, model }) });
     box.innerHTML = t.connected
       ? `<div style="color:var(--ok);font-weight:700">● Connected Established${t.latency_ms ? ` (${t.latency_ms} ms)` : ""}</div><div class="hint">${esc(t.message)}</div>`
       : `<div style="color:var(--err);font-weight:700">● Connection failed</div><div class="hint">${esc(t.message)}</div>`;
