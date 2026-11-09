@@ -534,12 +534,15 @@ async def _run_query_impl(
 
     # 1b. Pure greeting/smalltalk short-circuit — AI-generated warm reply, no
     #     search/embedding needed (the cache read above already applied).
+    #     600 tokens: reasoning models (e.g. gemini-3.6-flash) burn hidden
+    #     reasoning tokens first — a tiny budget gets cut mid-sentence
+    #     (finish_reason=length), yielding empty/"No response generated".
     if greeting_intent:
         try:
             gen_res = await generate_answer(
                 query=query_text,
                 context=history,
-                max_tokens=120,
+                max_tokens=600,
                 app_name=app.name,
                 timeout=generation_timeout,
                 system_prompt=_with_memory_instruction(GREETING_SYSTEM_PROMPT, history),
