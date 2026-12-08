@@ -380,25 +380,30 @@
   .tt { font-size: 11px; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* ---------- LLM model combobox ---------- */
-  .combo { position: relative; }
+  .combo { position: relative; white-space: normal; }
   .combo .combo-input {
+    display: block;
     width: 100%; background: var(--surface2); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px;
-    padding: 8px 34px 8px 10px; font-size: 13px; outline: none;
+    padding: 8px 80px 8px 10px; outline: none;
     font-family: ui-monospace, monospace; font-size: 12px;
   }
   .combo .combo-input:focus { border-color: var(--muted); }
   .combo .combo-caret {
-    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-    font-size: 11px; color: var(--muted); pointer-events: none;
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+    font-size: 13px; color: var(--muted); background: transparent; border: none;
+    cursor: pointer; padding: 6px 10px; min-width: 34px; min-height: 34px;
   }
+  .combo .combo-caret:hover { color: var(--text); }
   .combo .combo-panel {
-    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60;
+    position: absolute; left: 0; right: 0; top: 100%; z-index: 60;
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0,0,0,.35); overflow: hidden; display: none;
   }
   .combo.open .combo-panel { display: block; }
   .combo .combo-search {
+    display: block;
     width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid var(--border);
     background: var(--surface2); color: var(--text); padding: 8px 10px; font-size: 12px; outline: none;
   }
@@ -418,10 +423,19 @@
   .combo .combo-action:disabled { opacity: .45; cursor: not-allowed; }
   .combo .combo-loading { padding: 10px; font-size: 12px; color: var(--muted); text-align: center; }
   .combo .combo-btn {
-    position: absolute; right: 22px; top: 50%; transform: translateY(-50%);
-    background: transparent; border: none; color: var(--muted); font-size: 12px; cursor: pointer; padding: 2px 4px;
+    position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+    background: transparent; border: none; color: var(--muted); font-size: 14px; cursor: pointer; padding: 8px 10px; min-width: 36px; min-height: 36px;
   }
   .combo .combo-btn:hover { color: var(--text); }
+
+  /* ---------- saved-connection cards ---------- */
+  .emb-card { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface2); cursor: pointer; transition: border-color .15s; }
+  .emb-card:hover { border-color: var(--muted); }
+  .emb-card:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+  .emb-card.active { border-color: var(--ok); }
+  .emb-inuse { color: var(--ok); font-weight: 700; font-size: 11px; white-space: nowrap; }
+  .emb-active-tag { color: var(--ok); font-weight: 700; font-size: 11px; white-space: nowrap; }
 
   /* ---------- toast ---------- */
   .toast {
@@ -652,14 +666,12 @@
     <!-- Apps page -->
     <div class="sb-page active" id="page-apps">
       <div class="page-title">Apps</div>
-      <input type="text" id="appName" placeholder="New app name, e.g. gym" list="appList">
-      <datalist id="appList"></datalist>
-      <label style="margin-top:8px">AI for the new app</label>
-      <select id="appPreset" style="width:100%"><option value="">Default (global AI)</option></select>
-      <div style="margin-top:10px" class="row">
-        <button class="btn primary grow" id="btnCreateApp">Create App</button>
-        <button class="btn sm" id="btnRenameApp" style="display:none" title="Rename selected app">Rename</button>
+      <button class="btn primary block" id="btnAddApp">＋ Add app</button>
+      <div class="row" id="addAppRow" style="display:none;margin-top:8px">
+        <input type="text" id="addAppName" class="grow" placeholder="Name your app, e.g. gym" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="255">
+        <button class="btn sm primary" id="addAppConfirm">Add</button>
       </div>
+      <div class="hint" id="addAppHint" style="margin-top:6px">It uses the global AI by default — pick a different AI for it in the API modal.</div>
       <div class="page-title" style="margin-top:16px">Select an app</div>
       <div id="appListBox"></div>
       <div class="page-title" style="margin-top:16px">Status</div>
@@ -834,45 +846,33 @@
       <button class="btn sm" id="apiClose">Close</button>
     </div>
     <div class="m-body" id="apiBody" style="display:flex;flex-direction:column;gap:12px;padding:14px 16px;white-space:normal;overflow-y:auto">
-      <div class="hint" id="apiScopeHint" style="margin:0">Save a named API once (e.g. “ecom”), then use it for one or many apps — or set a custom connection per app / globally.</div>
+      <div class="hint" id="apiScopeHint" style="margin:0">Chat AI for this app — pick a saved connection below, or add your own.</div>
+      <div class="hint" id="apiStatus" style="margin:0"></div>
 
-      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
-        <div style="flex:1;min-width:0">
-          <label for="apiScope" style="display:block;margin-bottom:3px">Configure</label>
-          <select id="apiScope" style="width:100%">
-            <option value="preset">Saved API</option>
-            <option value="global">Same AI for ALL apps (global default)</option>
-            <option value="app">Specific app (custom)</option>
-          </select>
-        </div>
-        <div id="apiAppRow" style="flex:1.2;min-width:0;display:none">
-          <label for="apiAppSel" style="display:block;margin-bottom:3px">App</label>
-          <select id="apiAppSel" style="width:100%"></select>
-        </div>
+      <div>
+        <label style="display:block;margin:0 0 4px;font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em">Saved connections</label>
+        <div id="apiSavedList" style="display:flex;flex-direction:column;gap:6px"></div>
+        <button class="btn sm" id="apiSavedAdd" style="margin-top:6px;align-self:flex-start">＋ Add a connection</button>
       </div>
 
-      <div id="apiPresetRow" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
-        <div style="flex:1.4;min-width:0">
-          <label for="apiPresetSel" style="display:block;margin-bottom:3px">Saved API</label>
-          <select id="apiPresetSel" style="width:100%"></select>
-        </div>
-        <div style="flex:1;min-width:0" id="apiPresetNameWrap">
-          <label for="apiPresetName" style="display:block;margin-bottom:3px">Preset name</label>
-          <input type="text" id="apiPresetName" spellcheck="false" autocomplete="off" placeholder="e.g. ecom" maxlength="100"
-            style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
-        </div>
-        <button class="btn sm danger" id="apiPresetDelete" title="Delete this saved API (apps fall back to global)">Delete</button>
+      <div>
+        <label for="apiScope" style="display:block;margin-bottom:3px">Configure</label>
+        <select id="apiScope" style="width:100%">
+          <option value="global">Same AI for ALL apps (global default)</option>
+          <option value="app">Specific app (this app only)</option>
+          <option value="preset">Saved connection (name + key)</option>
+        </select>
       </div>
 
-      <div id="apiAppPresetRow" style="display:none">
-        <label for="apiAppPresetSel" style="display:block;margin-bottom:3px">Saved API for this app</label>
-        <select id="apiAppPresetSel" style="width:100%"></select>
-        <div class="hint" style="margin:3px 0 0">Pick a saved API (tweak the model below if you like), then hit USE THIS.</div>
+      <div id="apiPresetRow" style="display:none;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface2)">
+        <label for="apiPresetName" style="display:block;margin:0">Name <span class="hint">(e.g. ecom — saving selects it for this app)</span></label>
+        <input type="text" id="apiPresetName" spellcheck="false" autocomplete="off" placeholder="e.g. ecom" maxlength="100"
+          style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text)">
       </div>
 
       <div id="apiModeRow" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span style="font-size:12px;color:var(--muted);font-weight:700">Connection:</span>
-        <button class="btn sm" id="apiModeCloud" style="font-weight:700" title="A hosted provider: OpenAI, Google Gemini, OpenRouter, or any OpenAI-compatible API">☁ Cloud API</button>
+        <button class="btn sm primary" id="apiModeCloud" title="A hosted provider: OpenAI, Google Gemini, OpenRouter, or any OpenAI-compatible API">☁ Cloud API</button>
         <button class="btn sm" id="apiModeLocal" title="A local LLaMA/Ollama server running on your own machine">🖥 Local LLM</button>
       </div>
 
@@ -906,7 +906,7 @@
         <div class="combo" id="apiModelCombo">
           <input type="text" class="combo-input" id="apiModel" list="apiModelList" spellcheck="false" placeholder="Select or type a model…" autocomplete="off">
           <button class="combo-btn" id="apiModelRefresh" title="Fetch models from this connection">⟳</button>
-          <span class="combo-caret">▾</span>
+          <button type="button" class="combo-caret" aria-label="Show models">▾</button>
           <div class="combo-panel">
             <input type="search" class="combo-search" id="apiModelFilter" placeholder="Filter models…" autocomplete="off">
             <div class="combo-list" id="apiModelList"></div>
@@ -1734,22 +1734,44 @@ async function refreshHealth() {
 }
 
 /* ---------------- apps ---------------- */
+function startAppRename(rowEl, appId, currentName) {
+  const nameEl = rowEl.querySelector(".name");
+  if (!nameEl || nameEl.dataset.editing) return;
+  nameEl.dataset.editing = "1";
+  const badge = nameEl.querySelector(".badge")?.outerHTML || "";
+  nameEl.innerHTML = `<input type="text" class="rename-input" value="${esc(currentName)}" maxlength="255" spellcheck="false" autocomplete="off" style="width:100%;padding:4px 6px;border:1px solid var(--muted);border-radius:6px;background:var(--surface2);color:var(--text);font-size:13px;outline:none">`;
+  const input = nameEl.querySelector(".rename-input");
+  input.focus();
+  input.select();
+  input.addEventListener("click", (e) => e.stopPropagation());
+  let done = false;
+  const commit = async () => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    if (!name || name === currentName) { await loadApps(); return; }
+    try {
+      const a = await api("/apps/" + appId, { method: "PUT", body: JSON.stringify({ name }) });
+      if (state.appId === appId) { state.appName = a.name; updateAppBadge(); }
+      toast("App renamed to '" + a.name + "'", "ok");
+      await loadApps();
+      if (state.appId === appId) await selectApp(appId, a.name);
+    } catch (e) { toast("Rename failed: " + e.message); await loadApps(); }
+  };
+  const cancel = async () => { if (done) return; done = true; await loadApps(); };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    else if (e.key === "Escape") { e.preventDefault(); cancel(); }
+  });
+  input.addEventListener("blur", commit);
+}
+
 async function loadApps() {
   const box = $("appListBox");
   try {
     const apps = await api("/apps");
-    const dl = $("appList");
-    dl.innerHTML = apps.map(a => `<option value="${esc(a.name)}">`).join("");
-    try {
-      const presets = await api("/api/llm-presets");
-      const sel = $("appPreset");
-      const cur = sel.value;
-      sel.innerHTML = `<option value="">Default (global AI)</option>` +
-        presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.llm_connection === "local" ? "local" : "cloud"}</option>`).join("");
-      if (cur && (cur === "" || presets.some(p => p.id === cur))) sel.value = cur;
-    } catch {}
     box.innerHTML = "";
-    if (!apps.length) { box.innerHTML = '<div class="hint" style="padding:6px">No apps yet — create one above.</div>'; return; }
+    if (!apps.length) { box.innerHTML = '<div class="hint" style="padding:6px">No apps yet — tap “＋ Add app”.</div>'; return; }
     for (const a of apps) {
       const div = document.createElement("div");
       div.className = "app-item" + (state.appId === a.id ? " active" : "");
@@ -1759,9 +1781,14 @@ async function loadApps() {
             <div class="name">${esc(a.name)}<span class="badge">${esc(a.mode)}</span></div>
             <div class="meta">${a.id}</div>
           </div>
+          <button class="btn sm" title="Rename app" data-rename>✏️</button>
           <button class="btn sm danger" title="Delete this app (files, chunks & chat removed)">✕</button>
         </div>`;
       div.onclick = () => selectApp(a.id, a.name);
+      div.querySelector("[data-rename]").onclick = (ev) => {
+        ev.stopPropagation();
+        startAppRename(div, a.id, a.name);
+      };
       div.querySelector(".btn.danger").onclick = (ev) => { ev.stopPropagation(); deleteApp(a.id, a.name); };
       box.appendChild(div);
     }
@@ -1779,9 +1806,6 @@ async function selectApp(id, nameHint) {
     $("appId").value = a.id;
     $("apiKey").value = state.apiKey || "create to regenerate — key not stored in DB";
     localStorage.setItem("rag_app", a.id);
-    $("appName").value = a.name;
-    $("appName").placeholder = "Rename selected app…";
-    $("btnRenameApp").style.display = "";
     $("btnEnabledApp").style.display = "";
     $("btnEnabledApp").textContent = a.enabled !== false ? "On" : "Off";
     $("btnEnabledApp").classList.toggle("primary", a.enabled !== false);
@@ -1817,7 +1841,7 @@ async function deleteApp(id, name) {
         if (state.appId === id) {
           state.appId = null; state.apiKey = null; state.appName = null;
           state._appDetail = undefined;
-          $("appId").value = ""; $("apiKey").value = ""; $("appName").value = "";
+          $("appId").value = ""; $("apiKey").value = "";
           $("btnEnabledApp").style.display = "none";
           $("btnCacheStore").style.display = "none";
           $("btnCacheUse").style.display = "none";
@@ -1825,8 +1849,6 @@ async function deleteApp(id, name) {
           renderWebhook(null);
           leadCfg = null; leadKey = null; leadConns = []; leadConnId = null; leadCols = []; leadTabs = [];
           $("leadSheetSel").innerHTML = ""; $("leadSheetsList").innerHTML = ""; $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
-          $("appName").placeholder = "New app name, e.g. gym";
-          $("btnRenameApp").style.display = "none";
           waStatus = null;
           closeWhatsApp();
           localStorage.removeItem("rag_app");
@@ -1843,56 +1865,36 @@ async function deleteApp(id, name) {
   );
 }
 
-$("btnCreateApp").onclick = async () => {
-  const name = $("appName").value.trim();
-  if (!name) return toast("Enter an app name");
-  const presetId = $("appPreset").value || null;
-  const btn = $("btnCreateApp");
-  btn.disabled = true; btn.textContent = "Creating…";
-  try {
-    const body = { name };
-    if (presetId) body.llm_preset_id = presetId;
-    const a = await api("/apps", { method: "POST", body: JSON.stringify(body) });
-    state.appId = a.id; state.apiKey = a.api_key; state.appName = a.name;
-    $("btnCacheStore").style.display = "";
-    $("btnCacheUse").style.display = "";
-    $("selMemory").style.display = "";
-    seedAppPrefs(a);
-    renderCacheToggleLabels();
-    localStorage.setItem("rag_key_" + a.id, a.api_key);
-    localStorage.setItem("rag_app", a.id);
-    $("appId").value = a.id;
-    $("apiKey").value = a.api_key;
-    $("appName").value = a.name;
-    toast("App '" + a.name + "' created — API key generated", "ok");
-    await loadApps();
-    updateAppBadge();
-    loadConversation();
-    renderFiles();
-    loadWebhookConfig();
-    if (LEAD_OUTPUT_ENABLED) loadLeadConfig();
-  } catch (e) { toast(e.message); }
-  btn.disabled = false; btn.textContent = "Create App";
+$("btnAddApp").onclick = () => {
+  const row = $("addAppRow");
+  const show = row.style.display !== "flex";
+  row.style.display = show ? "flex" : "none";
+  $("addAppHint").style.display = show ? "" : "none";
+  if (show) $("addAppName").focus();
 };
+$("addAppConfirm").onclick = createApp;
+$("addAppName").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); createApp(); }
+  else if (e.key === "Escape") { $("addAppRow").style.display = "none"; $("addAppHint").style.display = "none"; }
+});
 
-$("btnRenameApp").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const name = $("appName").value.trim();
-  if (!name) return toast("Enter a new name");
-  if (name === state.appName) return toast("Name unchanged");
-  const btn = $("btnRenameApp");
-  btn.disabled = true; btn.textContent = "Renaming…";
+async function createApp() {
+  const name = $("addAppName").value.trim();
+  if (!name) return toast("Enter an app name");
+  const btn = $("addAppConfirm");
+  btn.disabled = true; btn.textContent = "…";
   try {
-    const a = await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify({ name }) });
-    state.appName = a.name;
-    $("appName").value = a.name;
-    updateAppBadge();
-    await loadApps();
-    loadConversation();
-    toast("App renamed to '" + a.name + "'", "ok");
-  } catch (e) { toast("Rename failed: " + e.message); }
-  btn.disabled = false; btn.textContent = "Rename";
-};
+    const a = await api("/apps", { method: "POST", body: JSON.stringify({ name }) });
+    if (a.api_key) localStorage.setItem("rag_key_" + a.id, a.api_key);
+    $("addAppName").value = "";
+    $("addAppRow").style.display = "none";
+    $("addAppHint").style.display = "none";
+    toast(`App '${a.name}' created — pick its AI now`, "ok");
+    await selectApp(a.id, a.name);
+    await openApiModal();
+  } catch (e) { toast(e.message); }
+  btn.disabled = false; btn.textContent = "Add";
+}
 
 $("btnLogout").onclick = async () => {
   try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
@@ -2444,12 +2446,16 @@ function renderModelList() {
     return;
   }
   list.innerHTML = matches.map(m =>
-    `<div class="combo-item${m === cur ? " sel" : ""}" data-model="${esc(m)}">${esc(m)}</div>`
+    `<div class="combo-item${m === cur ? " sel" : ""}" data-model="${esc(m)}">${esc((m || "").replace(/^models\//, ""))}</div>`
   ).join("");
 }
 function openCombo() { $("apiModelCombo").classList.add("open"); $("apiModelFilter").value = ""; renderModelList(); setTimeout(() => $("apiModelFilter").focus(), 0); }
 function closeCombo() { $("apiModelCombo").classList.remove("open"); }
 $("apiModel").addEventListener("click", openCombo);
+$("apiModelCombo").querySelector(".combo-caret")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  $("apiModelCombo").classList.contains("open") ? closeCombo() : openCombo();
+});
 $("apiModelFilter").addEventListener("input", renderModelList);
 $("apiModelFilter").addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
@@ -2490,6 +2496,9 @@ async function fetchApiModels(showResult = true) {
   }
   _apiBusy = false;
   renderModelList();
+  // Auto-open the list so the user sees what was fetched (was hidden before).
+  openCombo();
+  $("apiModelCombo").scrollIntoView({ block: "nearest" });
 }
 $("apiModelLoad").onclick = () => fetchApiModels(true);
 $("apiModelRefresh").onclick = () => fetchApiModels(true);
@@ -2508,56 +2517,144 @@ function setApiMode(mode) {
 $("apiModeCloud").onclick = () => setApiMode("cloud");
 $("apiModeLocal").onclick = () => setApiMode("local");
 
-function openApiModal() {
-  $("apiAppRow").style.display = "none";
+const LLM_DISPLAY = (id) => (id || "").replace(/^models\//, "");
+
+function llmConnTag(p) { return p.llm_connection === "local" ? "🖥 local" : "☁ cloud"; }
+
+/* ----- saved-connection cards: click a card to use it for this app ----- */
+let _apiEditingId = null; // null = adding a new one
+
+async function loadApiSaved() {
+  try { _apiPresets = await api("/api/llm-presets"); } catch { _apiPresets = []; }
+  renderApiSaved();
+}
+
+function renderApiSaved() {
+  const list = $("apiSavedList");
+  if (!list) return;
+  const activeId = state._appDetail?.llm_preset_id || null;
+  if (!_apiPresets.length) {
+    list.innerHTML = `<div class="hint">No saved connections yet — add one below.</div>`;
+    return;
+  }
+  list.innerHTML = _apiPresets.map((p) => {
+    const active = p.id === activeId;
+    return `<div class="emb-card${active ? " active" : ""}" role="button" tabindex="0" data-select="${esc(p.id)}" aria-pressed="${active}" title="${active ? "This connection is in use" : "Use this connection for this app"}">
+      <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> <span style="color:var(--muted);font-size:10px;font-weight:700;text-transform:uppercase">${llmConnTag(p)}</span>${active ? ' <span class="emb-inuse">● in use</span>' : ""}<br>
+      <span class="hint">${esc(LLM_DISPLAY(p.llm_model || "") || "no model set")}${p.has_api_key ? " · key stored ✓" : ""}${p.app_count ? ` · ${p.app_count} app${p.app_count === 1 ? "" : "s"}` : ""}</span></span>
+      <span style="display:flex;gap:6px;flex-shrink:0">
+        <button class="btn sm" data-edit="${esc(p.id)}">Edit</button>
+        <button class="btn sm danger" data-del="${esc(p.id)}">Delete</button>
+      </span>
+    </div>`;
+  }).join("");
+  list.querySelectorAll("[data-select]").forEach((card) => {
+    const activate = () => {
+      const p = _apiPresets.find(x => x.id === card.dataset.select);
+      if (p) selectApiPreset(p);
+    };
+    card.addEventListener("click", (e) => { if (e.target.closest("[data-edit],[data-del]")) return; activate(); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } });
+  });
+  list.querySelectorAll("[data-edit]").forEach((b) => {
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const p = _apiPresets.find(x => x.id === b.dataset.edit);
+      if (p) startPresetEdit(p);
+    });
+  });
+  list.querySelectorAll("[data-del]").forEach((b) => {
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const p = _apiPresets.find(x => x.id === b.dataset.del);
+      if (p) deleteApiPreset(p);
+    });
+  });
+}
+
+async function selectApiPreset(p) {
+  if (!state.appId) return toast("Select an app first");
+  if ((state._appDetail?.llm_preset_id || null) === p.id) return; // already in use — no-op
+  try {
+    const a = await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify({ llm_preset_id: p.id }) });
+    state._appDetail = a;
+    toast(`This app now uses “${p.name}”`, "ok");
+    await loadApiSaved();
+    await paintApiStatus();
+  } catch (e) { toast("Could not switch: " + e.message); }
+}
+
+async function deleteApiPreset(p) {
+  const wasActive = (state._appDetail?.llm_preset_id || null) === p.id;
+  cfDialog(
+    "Delete this saved connection?",
+    `Remove <b>“${esc(p.name)}”</b>?${wasActive ? " This app falls back to the global AI setting." : " Apps using it fall back to the global AI."} Their data is kept.`,
+    "Delete",
+    "danger",
+    async () => {
+      try {
+        await api("/api/llm-presets/" + p.id, { method: "DELETE" });
+        // Apps linked to it are SET NULL by the DB — refresh state to reality.
+        if (state.appId) {
+          try { state._appDetail = await api("/apps/" + state.appId); } catch {}
+        }
+        toast("Saved connection deleted", "ok");
+        if (_apiEditingId === p.id) { _apiEditingId = null; }
+        await loadApiSaved();
+        await paintApiStatus();
+        paintApiSaveLabel();
+      } catch (e) { toast("Delete failed: " + e.message); }
+    }
+  );
+}
+
+function startPresetEdit(p) {
+  _apiEditingId = p.id;
+  $("apiScope").value = "preset";
+  $("apiPresetRow").style.display = "flex";
+  $("apiPresetName").value = p.name;
+  fillConnectionFields(p.llm_connection, p.llm_base_url || "", "", p.llm_model || "");
+  $("apiLlmKey").value = "";
+  $("apiLlmKey").placeholder = p.has_api_key ? "•••••• (stored — blank keeps it)" : "sk-…";
+  $("apiKeySavedHint").style.display = p.has_api_key ? "" : "none";
+  $("apiTitle").textContent = "AI (LLM) API — saved connection “" + p.name + "”";
+  $("apiPresetName").focus();
+  paintApiSaveLabel();
+}
+
+async function paintApiStatus() {
+  const el = $("apiStatus");
+  if (!el) return;
+  if (!state.appId) { el.textContent = ""; return; }
+  let a = state._appDetail;
+  try { a = await api("/apps/" + state.appId); } catch { el.textContent = ""; return; }
+  state._appDetail = a;
+  const preset = (a.llm_preset_id && _apiPresets.find(p => p.id === a.llm_preset_id)) || null;
+  let text;
+  if (preset) text = `Right now: “${a.name}” uses saved connection “${preset.name}”.`;
+  else if (a.llm_connection === "cloud" || a.llm_connection === "local") text = `Right now: “${a.name}” uses its own connection (${a.llm_connection}${a.llm_model ? " · " + LLM_DISPLAY(a.llm_model) : ""}).`;
+  else {
+    let g = null;
+    try { g = await api("/apps/llm-settings"); } catch {}
+    text = (g && (g.llm_model || g.llm_base_url || g.llm_connection === "local" || g.llm_api_key))
+      ? `Right now: “${a.name}” answers with the global AI setting.`
+      : `Right now: “${a.name}” uses the default AI setting.`;
+  }
+  el.textContent = text;
+}
+
+/* ----- open/close ----- */
+async function openApiModal() {
   $("apiTestResult").innerHTML = "";
   $("apiSave").disabled = false;
   $("apiScrim").classList.add("open");
-  refreshApiModalScope();
+  $("apiTitle").textContent = state.appName ? "AI (LLM) API — " + state.appName : "AI (LLM) API";
+  if (state.appId) { try { state._appDetail = await api("/apps/" + state.appId); } catch {} }
+  await loadApiSaved();
+  await paintApiStatus();
+  await loadApiFields();
 }
 function closeApiModal() { $("apiScrim").classList.remove("open"); closeCombo(); }
-
-async function refreshApiModalScope() {
-  const sel = $("apiAppSel");
-  const prev = sel.value;
-  try {
-    const apps = await api("/apps");
-    _apiAppsCache = apps;
-    sel.innerHTML = apps.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
-    if (prev && apps.some(a => a.id === prev)) sel.value = prev;
-    else if (state.appId) sel.value = state.appId;
-  } catch (e) { toast("API modal: " + e.message); }
-  await loadApiPresets();
-}
-
-/* ----- saved presets ----- */
-async function loadApiPresets(keepSel) {
-  try {
-    _apiPresets = await api("/api/llm-presets");
-  } catch (e) { _apiPresets = []; toast("Load saved APIs: " + e.message); }
-  const sel = $("apiPresetSel");
-  // Default to "+ New saved API…": auto-selecting an existing preset once
-  // silently OVERWROTE it on save (the "vanishing API" bug). Remember the
-  // user's last explicit pick instead.
-  let prev = keepSel !== undefined ? keepSel : sel.value;
-  if (keepSel === undefined && !prev) {
-    try { prev = localStorage.getItem("rag_preset_sel") || "__new__"; } catch { prev = "__new__"; }
-  }
-  sel.innerHTML = `<option value="__new__">+ New saved API…</option>` +
-    _apiPresets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.llm_connection === "local" ? "local" : "cloud"}${p.llm_model ? " · " + esc(p.llm_model) : ""} (${p.app_count} app${p.app_count === 1 ? "" : "s"})</option>`).join("");
-  if (prev && (prev === "__new__" || _apiPresets.some(p => p.id === prev))) sel.value = prev;
-  else sel.value = "__new__";
-  const appSel = $("apiAppPresetSel");
-  const aprev = appSel.value;
-  appSel.innerHTML = `<option value="">Custom values (fields below)</option>` +
-    _apiPresets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.llm_connection === "local" ? "local" : "cloud"}</option>`).join("");
-  if (aprev && (aprev === "" || _apiPresets.some(p => p.id === aprev))) appSel.value = aprev;
-}
-
-function selectedPreset() {
-  const id = $("apiPresetSel").value;
-  return id && id !== "__new__" ? _apiPresets.find(p => p.id === id) : null;
-}
 
 function fillConnectionFields(conn, base, key, model) {
   const mode = conn === "local" ? "local" : "cloud";
@@ -2577,102 +2674,56 @@ function fillConnectionFields(conn, base, key, model) {
 function paintApiSaveLabel() {
   const scope = $("apiScope").value;
   $("apiSave").textContent =
-    scope === "preset" ? (selectedPreset() ? "Save API" : "Create API")
-    : scope === "app" ? ($("apiAppPresetSel").value ? "USE THIS" : "Save")
+    scope === "preset" ? (_apiEditingId ? "Save connection" : "Create connection")
+    : scope === "global" ? "Save global AI"
     : "Save";
 }
 
 async function loadApiFields() {
   const scope = $("apiScope").value;
-  $("apiAppRow").style.display = scope === "app" ? "" : "none";
   $("apiPresetRow").style.display = scope === "preset" ? "flex" : "none";
-  $("apiAppPresetRow").style.display = scope === "app" ? "" : "none";
   $("apiTestResult").innerHTML = "";
   $("apiModelsHint").innerHTML = "";
   $("apiKeySavedHint").style.display = "none";
   _apiModels = [];
   $("apiModel").value = "";
   renderModelList();
-  $("apiScopeHint").textContent =
-    scope === "preset" ? "Save a named API once — test it, load its models, done."
-    : scope === "app" ? "Pick a saved API for this app (tweak the model if you like), then USE THIS."
-    : "One connection every app follows unless it has its own.";
-  if (scope === "preset") {
-    const p = selectedPreset();
-    if (!p) {
-      $("apiPresetName").value = "";
-      $("apiTitle").textContent = "AI (LLM) API — new saved API";
-      $("apiPresetDelete").style.display = "none";
-      fillConnectionFields("cloud", "", "", "");
-    } else {
-      $("apiPresetName").value = p.name;
-      $("apiTitle").textContent = "AI (LLM) API — “" + p.name + "”";
-      $("apiPresetDelete").style.display = "";
-      // Key is never returned by the API: empty field means "keep stored key".
-      fillConnectionFields(p.llm_connection, p.llm_base_url || "", "", p.llm_model || "");
-      $("apiLlmKey").placeholder = p.has_api_key ? "•••••• (stored — blank keeps it)" : "sk-…";
-      if (p.has_api_key) $("apiKeySavedHint").style.display = "";
-    }
-    paintApiSaveLabel();
-    return;
-  }
-  $("apiLlmKey").placeholder = "sk-…";
-  const base = $("apiBaseUrl"), key = $("apiLlmKey"), model = $("apiModel");
-  let conn = null, savedBase = "", savedKey = "", savedModel = "";
   if (scope === "global") {
     try {
       const g = await api("/apps/llm-settings");
-      conn = g.llm_connection; savedBase = g.llm_base_url || ""; savedKey = g.llm_api_key || ""; savedModel = g.llm_model || "";
-      $("apiTitle").textContent = "AI (LLM) API";
-    } catch (e) { toast("Load global API: " + e.message); }
-    fillConnectionFields(conn || (savedBase ? "local" : "cloud"), savedBase, savedKey, savedModel);
+      fillConnectionFields(g.llm_connection || (g.llm_base_url ? "local" : "cloud"), g.llm_base_url || "", g.llm_api_key || "", g.llm_model || "");
+    } catch (e) { toast("Load global AI: " + e.message); }
+    paintApiSaveLabel();
+    return;
+  }
+  if (scope === "app") {
+    const a = state._appDetail || {};
+    fillConnectionFields(a.llm_connection === "local" ? "local" : a.llm_connection === "cloud" ? "cloud" : (a.llm_base_url ? "local" : "cloud"), a.llm_base_url || "", "", a.llm_model || "");
+    if (a.llm_preset_id) $("apiTestResult").innerHTML = `<div class="hint">This app uses a saved connection — saving here replaces it with its own custom one.</div>`;
+    paintApiSaveLabel();
+    return;
+  }
+  // preset scope: edit the editing preset if one is selected, else a fresh one
+  if (_apiEditingId && !_apiPresets.find(x => x.id === _apiEditingId)) _apiEditingId = null;
+  if (_apiEditingId) {
+    const p = _apiPresets.find(x => x.id === _apiEditingId);
+    $("apiPresetName").value = p.name;
+    fillConnectionFields(p.llm_connection, p.llm_base_url || "", "", p.llm_model || "");
+    $("apiLlmKey").placeholder = p.has_api_key ? "•••••• (stored — blank keeps it)" : "sk-…";
+    if (p.has_api_key) $("apiKeySavedHint").style.display = "";
   } else {
-    const aid = $("apiAppSel").value;
-    if (!aid) { base.value = key.value = model.value = ""; paintApiSaveLabel(); return; }
-    try {
-      const a = await api("/apps/" + aid);
-      $("apiTitle").textContent = "AI (LLM) API — " + a.name;
-      $("apiAppPresetSel").value = a.llm_preset_id || "";
-      const linked = (a.llm_preset_id && _apiPresets.find(p => p.id === a.llm_preset_id)) || null;
-      if (linked) {
-        // Show the linked API's values for tweaking; blank key keeps what's stored.
-        fillConnectionFields(linked.llm_connection, linked.llm_base_url || "", "", linked.llm_model || "");
-        $("apiLlmKey").placeholder = linked.has_api_key ? "•••••• (stored — blank keeps it)" : "sk-…";
-        if (linked.has_api_key) $("apiKeySavedHint").style.display = "";
-      } else {
-        conn = a.llm_connection; savedBase = a.llm_base_url || ""; savedKey = a.llm_api_key || ""; savedModel = a.llm_model || "";
-        fillConnectionFields(conn || (savedBase ? "local" : "cloud"), savedBase, savedKey, savedModel);
-      }
-    } catch (e) { toast("Load app API: " + e.message); }
+    $("apiPresetName").value = "";
+    fillConnectionFields("cloud", "", "", "");
+    $("apiLlmKey").placeholder = "sk-…";
   }
   paintApiSaveLabel();
-  // Never auto-fetch: the user must explicitly load models for this connection.
 }
 $("apiScope").onchange = loadApiFields;
-$("apiAppSel").onchange = loadApiFields;
-$("apiPresetSel").onchange = () => {
-  try { localStorage.setItem("rag_preset_sel", $("apiPresetSel").value); } catch {}
+$("apiSavedAdd").onclick = () => {
+  _apiEditingId = null;
+  $("apiScope").value = "preset";
   loadApiFields();
-};
-$("apiAppPresetSel").onchange = paintApiSaveLabel;
-
-$("apiPresetDelete").onclick = async () => {
-  const p = selectedPreset();
-  if (!p) return;
-  cfDialog(
-    "Delete saved API?",
-    `Remove <b>“${esc(p.name)}”</b>? Apps using it fall back to the global AI. Their data is kept.`,
-    "Delete", "danger",
-    async () => {
-      try {
-        await api("/api/llm-presets/" + p.id, { method: "DELETE" });
-        toast("Saved API deleted", "ok");
-        await loadApiPresets("__new__");
-        await loadApiFields();
-        await refreshApiModalScope();
-      } catch (e) { toast("Delete failed: " + e.message); }
-    }
-  );
+  $("apiPresetName").focus();
 };
 
 $("apiClose").onclick = closeApiModal;
@@ -2702,77 +2753,62 @@ $("apiTest").onclick = async () => {
 $("apiSave").onclick = async () => {
   const scope = $("apiScope").value;
   const base = apiConnUrl();
-  const key = $("apiLlmKey").value; // raw: empty = keep stored key (preset edit) / clear (global/app)
+  const key = $("apiLlmKey").value;   // raw: empty = keep stored key (preset edit / app) — global shows its key
   const model = $("apiModel").value.trim();
-  const connection = _apiMode; // mutually exclusive panels: cloud ↔ local
+  const connection = _apiMode;        // mutually exclusive panels: cloud ↔ local
   const btn = $("apiSave");
   btn.disabled = true; btn.textContent = "Saving…";
   try {
-    if (scope === "preset") {
-      const name = $("apiPresetName").value.trim();
-      if (!name) { toast("Give this API a name (e.g. ecom)"); btn.disabled = false; btn.textContent = "Create API"; return; }
-      const existing = selectedPreset();
-      const payload = { name, llm_connection: connection, llm_model: model, llm_base_url: base };
-      if (key.trim() || !existing) payload.llm_api_key = key.trim();
-      let saved;
-      if (existing) {
-        saved = await api("/api/llm-presets/" + existing.id, { method: "PUT", body: JSON.stringify(payload) });
-        toast(`Saved API “${saved.name}” updated — its apps follow immediately`, "ok");
-      } else {
-        saved = await api("/api/llm-presets", { method: "POST", body: JSON.stringify(payload) });
-        toast(`Saved API “${saved.name}” created`, "ok");
-      }
-      await refreshApiModalScope();
-      await loadApiPresets(saved.id);
-      await loadApiFields();
-      btn.disabled = false;
-      return;
-    }
-    const payload = { llm_connection: connection, llm_model: model, llm_base_url: base, llm_api_key: key.trim() };
     if (scope === "global") {
+      const payload = { llm_connection: connection, llm_model: model, llm_base_url: base, llm_api_key: key.trim() };
       await api("/apps/llm-settings", { method: "PUT", body: JSON.stringify(payload) });
       toast(connection === "cloud" ? "Global AI saved — cloud API key for all apps" : "Global AI saved — local model for all apps", "ok");
+      await paintApiStatus();
+      await loadApiFields();
+      return;
+    }
+    if (scope === "app") {
+      if (!state.appId) { toast("Select an app first"); return; }
+      const payload = { llm_connection: connection, llm_model: model, llm_base_url: base, llm_preset_id: null };
+      if (key.trim()) payload.llm_api_key = key.trim(); // omitted = keep stored
+      const a = await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify(payload) });
+      state._appDetail = a;
+      toast(`AI saved for '${a.name}'`, "ok");
+      await loadApiFields();
+      await paintApiStatus();
+      return;
+    }
+    // preset scope: create or update — then select it for this app.
+    const name = $("apiPresetName").value.trim();
+    if (!name) { toast("Give this connection a name (e.g. ecom)"); return; }
+    const existing = _apiEditingId ? _apiPresets.find(p => p.id === _apiEditingId) : null;
+    if (!existing && !key.trim() && connection === "cloud") { toast("Paste your API key for a cloud connection"); return; }
+    if (connection === "local" && !base) { toast("Enter the local server URL"); return; }
+    const payload = { name, llm_connection: connection, llm_model: model, llm_base_url: base };
+    if (key.trim() || !existing) payload.llm_api_key = key.trim();
+    let saved;
+    if (existing) {
+      saved = await api("/api/llm-presets/" + existing.id, { method: "PUT", body: JSON.stringify(payload) });
     } else {
-      const aid = $("apiAppSel").value;
-      if (!aid) { toast("Select a specific app first"); btn.disabled = false; paintApiSaveLabel(); return; }
-      const presetId = $("apiAppPresetSel").value;
-      let a;
-      if (presetId) {
-        // USE THIS: save any tweaks (e.g. model) back to the preset first,
-        // then point this app at it.
-        const p = _apiPresets.find(x => x.id === presetId);
-        const keyChanged = key.trim() !== "";
-        const changed = !p
-          || p.llm_connection !== connection
-          || (p.llm_base_url || "") !== base
-          || (p.llm_model || "") !== model
-          || keyChanged;
-        if (changed) {
-          const upd = { llm_connection: connection, llm_model: model, llm_base_url: base };
-          if (keyChanged) upd.llm_api_key = key.trim();
-          await api("/api/llm-presets/" + presetId, { method: "PUT", body: JSON.stringify(upd) });
-          await loadApiPresets(presetId);
-        }
-        a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify({ llm_preset_id: presetId }) });
-        toast(`App '${a.name}' now uses this API`, "ok");
-      } else {
-        // Custom values: drop any preset link so these fields take effect.
-        a = await api("/apps/" + aid, { method: "PUT", body: JSON.stringify({ ...payload, llm_preset_id: null }) });
-        toast("AI saved for app '" + a.name + "'", "ok");
-      }
+      saved = await api("/api/llm-presets", { method: "POST", body: JSON.stringify(payload) });
+    }
+    // Select it for this app — no second Save step.
+    if (state.appId) {
+      const a = await api("/apps/" + state.appId, { method: "PUT", body: JSON.stringify({ llm_preset_id: saved.id }) });
       state._appDetail = a;
     }
-    closeApiModal();
-  } catch (e) { toast("Save failed: " + e.message); }
-  btn.disabled = false;
-  paintApiSaveLabel();
+    toast("Saved ✓ — this app now uses “" + saved.name + "”", "ok");
+    _apiEditingId = saved.id;
+    await loadApiSaved();
+    await paintApiStatus();
+    await loadApiFields();
+  } catch (e) { toast("Save failed: " + e.message); } finally {
+    btn.disabled = false;
+    paintApiSaveLabel();
+  }
 };
 
-$("btnApi").onclick = async () => {
-  openApiModal();
-  await refreshApiModalScope();
-  await loadApiFields();
-};
+$("btnApi").onclick = () => openApiModal();
 
 $("btnEnabledApp").onclick = async () => {
   if (!state.appId) return toast("Select an app first");
