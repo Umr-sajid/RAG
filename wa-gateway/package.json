@@ -1,0 +1,19 @@
+{
+  "name": "yourbot-wa-gateway",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "WhatsApp Web QR gateway for yourbot",
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.1.1",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "type": "module",
+  "private": true
+}

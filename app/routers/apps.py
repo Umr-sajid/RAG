@@ -31,7 +31,7 @@ from app.security import (
     require_admin_user,
     require_console_user,
 )
-from app.services import caching
+from app.services import caching, whatsapp_gateway
 from app.services.generation import list_llm_models, test_llm_connection
 
 logger = logging.getLogger(__name__)
@@ -324,6 +324,14 @@ async def delete_app(
 
     await db.delete(app)
     await db.commit()
+
+    # Stop a linked WhatsApp session so it can never keep forwarding messages
+    # to a webhook for an app that no longer exists.
+    try:
+        await whatsapp_gateway.disconnect_session(str(app_id))
+    except Exception as e:  # noqa: BLE001 - deletion already succeeded
+        logger.warning("Could not stop WhatsApp session for deleted app %s: %s", app_id, e)
+
     return None
 
 
@@ -374,11 +382,20 @@ async def update_webhook_config(
     ensure_app_access(user, app)
     if payload.enabled is not None:
         app.webhook_enabled = payload.enabled
-    if payload.regenerate or not app.webhook_token:
+    rotated = bool(payload.regenerate or not app.webhook_token)
+    if rotated:
         app.webhook_token = f"rag_wh_{secrets.token_urlsafe(32)}"
         app.webhook_verify_token = secrets.token_urlsafe(16)
     await db.commit()
     await db.refresh(app)
+
+    # Keep a linked WhatsApp session pointed at the new URL. This only updates
+    # an existing session; it never starts a new pairing.
+    if rotated:
+        webhook_url = whatsapp_gateway.webhook_url_for(app)
+        if webhook_url:
+            await whatsapp_gateway.sync_session_webhook(str(app.id), webhook_url)
+
     return WebhookConfigResponse(
         app_id=app.id,
         enabled=bool(app.webhook_enabled),

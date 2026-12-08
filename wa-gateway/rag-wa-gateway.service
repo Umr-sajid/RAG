@@ -1,0 +1,18 @@
+[Unit]
+Description=WhatsApp Web QR gateway for yourbot
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/RAG/wa-gateway
+EnvironmentFile=/home/ubuntu/RAG/wa-gateway/.env
+ExecStart=/home/ubuntu/.nvm/versions/node/v20.20.2/bin/node /home/ubuntu/RAG/wa-gateway/server.js
+Restart=always
+RestartSec=5
+MemoryMax=1G
+CPUQuota=60%
+
+[Install]
+WantedBy=multi-user.target

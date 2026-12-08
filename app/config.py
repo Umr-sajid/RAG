@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     # High-entropy secret used to HMAC-sign the login session cookie.
     AUTH_SECRET: str = ""
 
+    # WhatsApp Web QR gateway (local Baileys bridge). Loopback-only.
+    WA_GATEWAY_URL: str = "http://127.0.0.1:8010"
+    WA_GATEWAY_TOKEN: str = ""
+    # Internal base URL the gateway uses to call this app's webhook.
+    WA_WEBHOOK_BASE_URL: str = "http://127.0.0.1:8000"
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 

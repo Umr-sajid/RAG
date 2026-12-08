@@ -339,6 +339,23 @@
   }
   .modal .m-body .chunk .ctag { font-size: 10px; color: var(--muted); margin-bottom: 4px; font-weight: 700; }
 
+  /* ---------- WhatsApp connect dialog ---------- */
+  .wa-qr-box {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 272px; padding: 14px; border-radius: 12px;
+    border: 1px dashed var(--border); background: var(--surface2);
+  }
+  .wa-qr-box img {
+    width: 240px; height: 240px; padding: 8px; border-radius: 10px;
+    background: #fff; display: block;
+  }
+  .wa-status { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
+  .wa-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .wa-dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(76,175,80,.18); }
+  .wa-dot.wait { background: var(--warn); animation: wa-pulse 1.3s ease-in-out infinite; }
+  .wa-dot.err { background: var(--err); }
+  @keyframes wa-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
   /* ---------- curl command blocks ---------- */
   .cmd-wrap { margin-bottom: 12px; }
   .cmd-wrap .cmd-label { font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -628,7 +645,7 @@
 
     <nav class="sbtabs">
       <button class="tab active" data-tab="apps">Apps</button>
-      <button class="tab" data-tab="embed">Embed</button>
+      <button class="tab" id="tabWhatsApp" title="Connect this app to WhatsApp">WhatsApp</button>
       <button class="tab" data-tab="files">Files</button>
     </nav>
 
@@ -645,43 +662,12 @@
       </div>
       <div class="page-title" style="margin-top:16px">Select an app</div>
       <div id="appListBox"></div>
-      <div class="page-title" style="margin-top:16px">Credentials</div>
-      <label>App ID</label>
-      <input type="text" id="appId" readonly placeholder="—">
-      <label>API Key</label>
-      <div class="row">
-        <input type="text" id="apiKey" readonly placeholder="—" class="grow" style="font-family:ui-monospace,monospace;font-size:11px">
-        <button class="btn sm" id="btnCopyKey" title="Copy">Copy</button>
-      </div>
       <div class="page-title" style="margin-top:16px">Status</div>
       <label>App enabled</label>
       <div class="row">
         <button class="btn sm grow" id="btnEnabledApp" style="display:none" title="When off, this app answers no queries or webhooks (returns 403)">…</button>
       </div>
-      <div class="page-title" style="margin-top:16px">Webhook</div>
-      <label>Inbound URL</label>
-      <div class="row">
-        <input type="text" id="webhookUrl" readonly placeholder="Enable webhook to see URL" class="grow" style="font-family:ui-monospace,monospace;font-size:10px">
-        <button class="btn sm" id="btnCopyWebhook" title="Copy webhook URL" style="display:none">Copy</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn sm grow" id="btnWebhookToggle" style="display:none" title="Enable/disable this app's webhook">…</button>
-        <button class="btn sm" id="btnWebhookRotate" style="display:none" title="Rotate the webhook token (old URL stops working)">Rotate</button>
-      </div>
-      <div class="hint" id="webhookHint" style="display:none">WhatsApp-style verification token: <span id="webhookVerify" style="font-family:ui-monospace,monospace"></span></div>
-    </div>
-
-    <!-- Embed page -->
-    <div class="sb-page" id="page-embed">
-      <div class="page-title">Embed text</div>
-      <label>Source URI (optional)</label>
-      <input type="text" id="srcUri" placeholder="e.g. docs/onboarding.md">
-      <label>Text content</label>
-      <textarea id="docText" placeholder="Paste document text. Markdown headings &amp; tables are chunked automatically."></textarea>
-      <div style="margin-top:10px">
-        <button class="btn primary block" id="btnIngest">Embed &amp; Index</button>
-      </div>
-      <div id="ingestResult" class="hint"></div>
+      <div class="hint" style="margin-top:12px">API key, webhook URL and WhatsApp verification token now live in the <b>WhatsApp</b> dialog.</div>
     </div>
 
     <!-- Files page -->
@@ -728,6 +714,62 @@
       <button class="btn sm" id="mvClose">Close</button>
     </div>
     <div class="m-body" id="mvBody"></div>
+  </div>
+</div>
+
+<!-- WhatsApp connect + credentials modal -->
+<div class="scrim" id="waScrim">
+  <div class="modal" style="max-width:560px">
+    <div class="m-head">
+      <span class="m-title" id="waTitle">WhatsApp</span>
+      <button class="btn sm" id="waClose">Close</button>
+    </div>
+    <div class="m-body" id="waBody" style="white-space:normal;display:flex;flex-direction:column;gap:14px">
+      <div class="hint" id="waAppHint" style="margin:0">Select an app first, then connect its WhatsApp.</div>
+
+      <div id="waConnectBox" style="display:none;flex-direction:column;gap:12px">
+        <div class="wa-qr-box">
+          <img id="waQr" alt="WhatsApp QR code" style="display:none">
+          <div id="waQrPlaceholder" class="hint" style="text-align:center;max-width:280px;margin:0">
+            Press <b>Connect WhatsApp</b> to create a QR code.
+          </div>
+        </div>
+        <div class="wa-status"><span class="wa-dot" id="waDot"></span><span id="waStatusText">Not connected</span></div>
+        <div class="row">
+          <button class="btn primary grow" id="btnWaConnect">Connect WhatsApp</button>
+          <button class="btn" id="btnWaDisconnect" style="display:none">Disconnect</button>
+        </div>
+        <div class="hint" id="waHelp" style="margin:0">
+          On the phone that owns this WhatsApp: <b>WhatsApp → Settings → Linked devices → Link a device</b>, then scan the code above. Keep this dialog open while scanning.
+        </div>
+      </div>
+
+      <div id="waCreds" style="display:none">
+        <div class="page-title" style="margin-top:4px">Credentials</div>
+        <label>App ID</label>
+        <input type="text" id="appId" readonly placeholder="—">
+        <label>API Key</label>
+        <div class="row">
+          <input type="text" id="apiKey" readonly placeholder="—" class="grow" style="font-family:ui-monospace,monospace;font-size:11px">
+          <button class="btn sm" id="btnCopyKey" title="Copy">Copy</button>
+        </div>
+        <label>Webhook URL</label>
+        <div class="row">
+          <input type="text" id="webhookUrl" readonly placeholder="Enable webhook to see URL" class="grow" style="font-family:ui-monospace,monospace;font-size:10px">
+          <button class="btn sm" id="btnCopyWebhook" title="Copy webhook URL" style="display:none">Copy</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm grow" id="btnWebhookToggle" style="display:none" title="Enable/disable this app's webhook">…</button>
+          <button class="btn sm" id="btnWebhookRotate" style="display:none" title="Rotate the webhook token (old URL stops working)">Rotate</button>
+        </div>
+        <label>WhatsApp verification token</label>
+        <div class="row">
+          <input type="text" id="webhookVerify" readonly placeholder="—" class="grow" style="font-family:ui-monospace,monospace;font-size:11px">
+          <button class="btn sm" id="btnCopyVerify" title="Copy verification token">Copy</button>
+        </div>
+        <div class="hint" id="webhookHint" style="display:none">Use this token in Meta's webhook setup if you connect through the official WhatsApp Cloud API instead.</div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1321,13 +1363,197 @@ function initSidebarResizer() {
 
 /* accordion-free: sidebar tabs switch between pages */
 function setSidebarTab(tab) {
+  if (tab !== "apps" && tab !== "files") tab = "apps"; // legacy "embed" saved tab
   document.querySelectorAll(".sbtabs .tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
   document.querySelectorAll(".sb-page").forEach(p => p.classList.toggle("active", p.id === "page-" + tab));
   localStorage.setItem("rag_tab", tab);
 }
 document.querySelectorAll(".sbtabs .tab").forEach(t => {
-  t.addEventListener("click", () => setSidebarTab(t.dataset.tab));
+  t.addEventListener("click", () => {
+    if (t.id === "tabWhatsApp") { openWhatsApp(); return; }
+    if (t.dataset.tab) setSidebarTab(t.dataset.tab);
+  });
 });
+
+/* ---------------- WhatsApp Web QR connect ---------------- */
+let waPollTimer = null;
+let waStatus = null;
+let waWebhookEnabled = false;
+
+function waSetStatus(text, kind) {
+  const dot = $("waDot");
+  if (dot) dot.className = "wa-dot" + (kind ? " " + kind : "");
+  const label = $("waStatusText");
+  if (label) label.textContent = text;
+}
+
+function renderWhatsApp(s) {
+  const hasApp = !!state.appId;
+  $("waAppHint").style.display = hasApp ? "none" : "";
+  $("waConnectBox").style.display = hasApp ? "flex" : "none";
+  $("waCreds").style.display = hasApp ? "" : "none";
+  if (!hasApp) return;
+
+  const status = (s && s.status) || "not_connected";
+  const qr = s && s.qr;
+  const img = $("waQr");
+  const ph = $("waQrPlaceholder");
+  const connect = $("btnWaConnect");
+  const disconnect = $("btnWaDisconnect");
+  const help = $("waHelp");
+
+  if (status === "connected") {
+    img.style.display = "none";
+    ph.style.display = "none";
+    waSetStatus("Connected" + (s.phone ? " · +" + s.phone : ""), "on");
+    connect.style.display = "none";
+    disconnect.style.display = "";
+    help.innerHTML = "This WhatsApp is linked. Every new message it receives is answered by <b>" + esc(state.appName || "this app") + "</b>.";
+  } else if (status === "qr" && qr) {
+    img.src = qr;
+    img.style.display = "block";
+    ph.style.display = "none";
+    waSetStatus("Scan this QR code with WhatsApp", "wait");
+    connect.style.display = "none";
+    disconnect.style.display = "";
+    help.innerHTML = "On the phone that owns this WhatsApp: <b>WhatsApp → Settings → Linked devices → Link a device</b>, then scan the code above.";
+  } else if (status === "starting" || status === "connecting") {
+    img.style.display = "none";
+    ph.style.display = "";
+    ph.textContent = "Preparing the QR code…";
+    waSetStatus("Starting…", "wait");
+    connect.style.display = "none";
+    disconnect.style.display = "";
+    help.innerHTML = "This can take a few seconds.";
+  } else if (status === "disconnected") {
+    img.style.display = "none";
+    ph.style.display = "";
+    ph.textContent = "Reconnecting to WhatsApp…";
+    waSetStatus("Disconnected — reconnecting…", "wait");
+    connect.style.display = "none";
+    disconnect.style.display = "";
+    help.innerHTML = "The connection dropped. It will retry automatically, or press Disconnect and Connect again.";
+  } else if (status === "logged_out") {
+    img.style.display = "none";
+    ph.style.display = "";
+    ph.textContent = "Press Connect WhatsApp to link a device again.";
+    waSetStatus("Device unlinked", "err");
+    connect.style.display = "";
+    disconnect.style.display = "none";
+    help.innerHTML = "WhatsApp removed this linked device. Connect again and scan a fresh QR.";
+  } else if (status === "error") {
+    img.style.display = "none";
+    ph.style.display = "";
+    ph.textContent = "Could not start WhatsApp. Try again.";
+    waSetStatus(s.error || "Connection error", "err");
+    connect.style.display = "";
+    disconnect.style.display = "none";
+  } else {
+    img.style.display = "none";
+    ph.style.display = "";
+    ph.textContent = "Press Connect WhatsApp to create a QR code.";
+    waSetStatus("Not connected", "");
+    connect.style.display = "";
+    disconnect.style.display = "none";
+    help.innerHTML = "On the phone that owns this WhatsApp: <b>WhatsApp → Settings → Linked devices → Link a device</b>, then scan the code above. Keep this dialog open while scanning.";
+  }
+
+  if (status === "connected" && !waWebhookEnabled) {
+    waSetStatus("Connected — webhook is OFF, so messages won't be answered", "err");
+    help.innerHTML += " Turn the webhook back on below to resume answers.";
+  }
+
+  if (state._appDetail && state._appDetail.enabled === false) {
+    waSetStatus("App is disabled — turn it on in Apps → Status first", "err");
+    connect.disabled = true;
+  } else {
+    connect.disabled = false;
+  }
+}
+
+async function loadWhatsAppStatus(showErrors) {
+  if (!state.appId) { renderWhatsApp(null); return; }
+  try {
+    const s = await api("/apps/" + state.appId + "/whatsapp/status");
+    waStatus = s;
+    renderWhatsApp(s);
+  } catch (e) {
+    waStatus = { status: "error", error: e.message };
+    renderWhatsApp(waStatus);
+    if (showErrors) toast(e.message);
+  }
+}
+
+function stopWaPolling() {
+  if (waPollTimer) { clearInterval(waPollTimer); waPollTimer = null; }
+}
+function startWaPolling() {
+  stopWaPolling();
+  waPollTimer = setInterval(() => {
+    if (!$("waScrim").classList.contains("open")) { stopWaPolling(); return; }
+    loadWhatsAppStatus(false);
+  }, 2500);
+}
+
+function openWhatsApp() {
+  if (!state.appId) {
+    toast("Select an app first");
+    setSidebarTab("apps");
+    return;
+  }
+  $("waTitle").textContent = "WhatsApp — " + (state.appName || "this app");
+  document.querySelectorAll(".sbtabs .tab").forEach(t => t.classList.toggle("active", t.id === "tabWhatsApp"));
+  $("waScrim").classList.add("open");
+  renderWhatsApp(waStatus && waStatus.status ? waStatus : null);
+  loadWebhookConfig();
+  loadWhatsAppStatus(true);
+  startWaPolling();
+}
+function closeWhatsApp() {
+  stopWaPolling();
+  $("waScrim").classList.remove("open");
+  setSidebarTab(localStorage.getItem("rag_tab") || "apps");
+}
+$("waClose").onclick = closeWhatsApp;
+$("waScrim").addEventListener("click", (e) => { if (e.target === $("waScrim")) closeWhatsApp(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("waScrim").classList.contains("open")) closeWhatsApp();
+});
+
+$("btnWaConnect").onclick = async () => {
+  if (!state.appId) return toast("Select an app first");
+  const btn = $("btnWaConnect");
+  btn.disabled = true; btn.textContent = "Connecting…";
+  try {
+    const s = await api("/apps/" + state.appId + "/whatsapp/connect", { method: "POST" });
+    waStatus = s;
+    renderWhatsApp(s);
+    loadWebhookConfig();
+    toast("WhatsApp pairing started — scan the QR", "ok");
+  } catch (e) {
+    toast(e.message);
+    await loadWhatsAppStatus(false);
+  }
+  btn.disabled = false; btn.textContent = "Connect WhatsApp";
+};
+
+$("btnWaDisconnect").onclick = () => {
+  if (!state.appId) return;
+  cfDialog(
+    "Disconnect WhatsApp?",
+    "This unlinks the device from WhatsApp. The bot will stop answering on this number until you connect again.",
+    "Disconnect", "danger",
+    async () => {
+      try {
+        await api("/apps/" + state.appId + "/whatsapp/disconnect", { method: "POST" });
+        waStatus = { status: "not_connected" };
+        renderWhatsApp(waStatus);
+        toast("WhatsApp disconnected", "ok");
+      } catch (e) { toast(e.message); }
+    }
+  );
+};
+
 /* ---------------- usage dashboard modal (no page load) ---------------- */
 function fmtNum(n) { return Number(n || 0).toLocaleString(); }
 function fmtUDate(iso) { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
@@ -1556,6 +1782,11 @@ async function selectApp(id, nameHint) {
     renderFiles();
     loadConversation();
     loadWebhookConfig();
+    waStatus = null;
+    if ($("waScrim").classList.contains("open")) {
+      $("waTitle").textContent = "WhatsApp — " + a.name;
+      loadWhatsAppStatus(false);
+    }
     if (LEAD_OUTPUT_ENABLED) loadLeadConfig();
     if (isMobile()) setSidebar(true);
   } catch (e) { toast(e.message); }
@@ -1582,6 +1813,8 @@ async function deleteApp(id, name) {
           $("leadSheetSel").innerHTML = ""; $("leadSheetsList").innerHTML = ""; $("leadColumnsList").innerHTML = ""; $("leadsList").innerHTML = "";
           $("appName").placeholder = "New app name, e.g. gym";
           $("btnRenameApp").style.display = "none";
+          waStatus = null;
+          closeWhatsApp();
           localStorage.removeItem("rag_app");
           $("messages").innerHTML = `<div class="empty"><div class="big">🕮</div>App deleted. Create or select another app.</div>`;
           $("filesList").innerHTML = "";
@@ -1657,27 +1890,6 @@ $("btnCopyKey").onclick = () => {
   const k = $("apiKey").value;
   if (!k || k.startsWith("create")) return toast("Create an app first to get an API key");
   copyText(k).then(() => toast("API key copied", "ok")).catch(() => toast("Copy failed"));
-};
-
-/* ---------------- ingest text ---------------- */
-$("btnIngest").onclick = async () => {
-  if (!state.appId) return toast("Create or select an app first");
-  const text = $("docText").value.trim();
-  const uri = $("srcUri").value.trim();
-  if (!text && !uri) return toast("Paste document text or provide a source URI");
-  const btn = $("btnIngest");
-  btn.disabled = true; btn.textContent = "Indexing…";
-  $("ingestResult").textContent = "";
-  try {
-    const r = await api("/ingest/" + state.appId, {
-      method: "POST",
-      headers: { "X-API-Key": state.apiKey },
-      body: JSON.stringify({ text, source_uri: uri || null })
-    });
-    $("ingestResult").innerHTML = r.skipped ? "⏭ skipped (content unchanged)" : `✓ ${r.chunks_created} chunks indexed`;
-    toast(r.message, r.skipped ? "error" : "ok");
-  } catch (e) { toast(e.message); }
-  btn.disabled = false; btn.textContent = "Embed & Index";
 };
 
 /* ---------------- files: resumable upload with pause/resume ----------------
@@ -2577,15 +2789,26 @@ function renderWebhook(w) {
   const tgl = $("btnWebhookToggle");
   const rot = $("btnWebhookRotate");
   const hint = $("webhookHint");
-  if (!state.appId) { urlBtn.style.display = "none"; tgl.style.display = "none"; rot.style.display = "none"; hint.style.display = "none"; return; }
+  if (!state.appId || !w) {
+    urlBtn.style.display = "none";
+    tgl.style.display = "none";
+    rot.style.display = "none";
+    if (hint) hint.style.display = "none";
+    $("webhookUrl").value = "";
+    $("webhookVerify").value = "";
+    waWebhookEnabled = false;
+    return;
+  }
   urlBtn.style.display = "flex";
   tgl.style.display = "";
   rot.style.display = "";
   $("webhookUrl").value = w.enabled ? w.url : "Enable the webhook to see the URL";
   tgl.textContent = w.enabled ? "Enabled" : "Disabled";
   tgl.classList.toggle("primary", w.enabled);
-  hint.style.display = w.enabled ? "" : "none";
-  $("webhookVerify").textContent = w.verify_token || "";
+  $("webhookVerify").value = w.verify_token || "";
+  if (hint) hint.style.display = w.verify_token ? "" : "none";
+  waWebhookEnabled = !!w.enabled;
+  if (waStatus) renderWhatsApp(waStatus);
 }
 async function loadWebhookConfig() {
   try {
@@ -2619,6 +2842,11 @@ $("btnCopyWebhook").onclick = () => {
   const u = $("webhookUrl").value;
   if (!u || u.startsWith("Enable")) return toast("Enable the webhook first");
   copyText(location.origin + u).then(() => toast("Webhook URL copied", "ok")).catch(() => toast("Copy failed"));
+};
+$("btnCopyVerify").onclick = () => {
+  const v = $("webhookVerify").value;
+  if (!v) return toast("Verification token is not ready yet");
+  copyText(v).then(() => toast("Verification token copied", "ok")).catch(() => toast("Copy failed"));
 };
 
 /* ---------------- data output (service-account sheets) ---------------- */

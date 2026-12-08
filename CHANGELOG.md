@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.8.0 — WhatsApp QR connect + credentials dialog (2026-12-08)
+
+### New
+- **Sidebar "WhatsApp" button** replaces the old "Embed" tab. It opens a dialog
+  where a business scans a real WhatsApp Web QR (Linked devices) to link its
+  number to the selected app.
+- **Local WhatsApp gateway** (`wa-gateway/`, Baileys) owns the sockets, one per
+  app. Inbound texts are forwarded to the app's existing webhook, so answers use
+  the same retrieval, prompt, cache, memory and usage limits as every other
+  channel. Linked sessions survive gateway restarts; "Disconnect" unlinks and
+  wipes the credentials.
+- **Credentials moved into the WhatsApp dialog**: App ID, API key, webhook URL,
+  webhook enable/rotate controls, and the WhatsApp verification token.
+- Backend: `app/routers/whatsapp.py` proxies the gateway with console auth and
+  per-app ownership checks; app deletion stops its WhatsApp session; rotating a
+  webhook token updates a linked session automatically.
+- The text "Embed & Index" panel is removed from the sidebar (the `/ingest` API
+  remains available for API clients).
+
 ## v1.7.1 — Upload overhaul: real progress, no more OOMs, fair CPU (2026-08-22)
 
 ### Fixed

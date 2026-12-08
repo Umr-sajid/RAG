@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from app.config import get_settings
 from app.database import async_session_factory, close_redis, engine, get_redis
 from app.models import User
-from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, leadcapture, llm_presets, query, stats, users, webhooks
+from app.routers import apps, auth, cache, conversation, dashboard, files, ingest, leadcapture, llm_presets, query, stats, users, webhooks, whatsapp
 from app.routers.files import MAX_FILES_PER_UPLOAD
 from app.security import (
     ensure_env_admin_synced,
@@ -474,6 +474,7 @@ app.include_router(conversation.router, dependencies=[Depends(require_console_us
 app.include_router(stats.router, dependencies=[Depends(require_console_user)])
 app.include_router(cache.router, dependencies=[Depends(require_console_user)])
 app.include_router(llm_presets.router, dependencies=[Depends(require_console_user)])
+app.include_router(whatsapp.router, dependencies=[Depends(require_console_user)])
 app.include_router(dashboard.router, dependencies=[Depends(require_console_user)])
 # Data Saving / lead capture management (console-only; additive, own module).
 app.include_router(leadcapture.router, dependencies=[Depends(require_console_user)])
