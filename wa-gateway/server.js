@@ -35,6 +35,10 @@ const SESSIONS_DIR = path.join(DATA_DIR, "sessions");
 const STATE_FILE = path.join(DATA_DIR, "sessions.json");
 const ANSWER_GROUPS = process.env.WA_GATEWAY_GROUPS === "true";
 const WEBHOOK_TIMEOUT_MS = Number(process.env.WA_GATEWAY_WEBHOOK_TIMEOUT_MS || 90000);
+// How long one QR stays on screen. Baileys defaults to 60s for the first code
+// and only 20s after that, which can rotate the code while WhatsApp is still
+// linking the device. Keep every code valid for the longer window.
+const QR_TIMEOUT_MS = Number(process.env.WA_GATEWAY_QR_TIMEOUT_MS || 60000);
 const MAX_SEEN = 2000;
 
 if (!TOKEN) {
@@ -218,12 +222,16 @@ class WhatsAppSession {
         log(`[${this.appId}] could not fetch WA version, using default:`, e.message);
       }
 
+      log(`[${this.appId}] using WhatsApp Web ${version.join(".")}`);
       const sock = makeWASocket({
         version,
         auth: state,
         logger,
         printQRInTerminal: false,
-        browser: Browsers.ubuntu("YourBot"),
+        // A plain Chrome-on-macOS fingerprint is what WhatsApp Web itself
+        // presents. Unusual names like "YourBot" can trip pairing checks.
+        browser: Browsers.macOS("Chrome"),
+        qrTimeout: QR_TIMEOUT_MS,
         markOnlineOnConnect: false,
         syncFullHistory: false,
         generateHighQualityLinkPreview: false,
@@ -271,23 +279,39 @@ class WhatsAppSession {
 
         if (connection === "close") {
           const code = lastDisconnect?.error?.output?.statusCode;
+          const reason = lastDisconnect?.error?.message || "Connection closed";
           const loggedOut = code === DisconnectReason.loggedOut;
           this.qr = null;
           this.connectedAt = null;
           this.phone = null;
           this.sock = null;
 
+          log(`[${this.appId}] connection closed (${code || "?"}): ${reason}`);
+
           if (loggedOut) {
             this.status = "logged_out";
-            this.error = "WhatsApp unlinked this device. Connect again to scan a new QR.";
-            log(`[${this.appId}] logged out`);
+            this.error = "WhatsApp unlinked this device. Open WhatsApp again to scan a new QR.";
             this._wipeAuth();
           } else if (this.closedByUs) {
             this.status = "not_connected";
+          } else if (code === DisconnectReason.connectionReplaced) {
+            // Another WhatsApp Web session took over. Reconnecting would fight it.
+            this.status = "error";
+            this.error = "Another WhatsApp Web client replaced this session. Open WhatsApp again to reconnect.";
+          } else if (code === DisconnectReason.restartRequired) {
+            // Normal right after a successful scan: reconnect immediately.
+            this.status = "connecting";
+            this.error = null;
+            this.reconnectDelay = 500;
+            this._scheduleReconnect();
+          } else if (code === DisconnectReason.timedOut) {
+            // The server ran out of QR refs. Stop here: the open console asks
+            // for a fresh code, so a closed dialog never generates QRs forever.
+            this.status = "expired";
+            this.error = "The QR expired. Reopen the WhatsApp tab for a fresh code.";
           } else {
             this.status = "disconnected";
-            this.error = lastDisconnect?.error?.message || "Connection closed";
-            log(`[${this.appId}] connection closed (${code || "?"}) — reconnecting`);
+            this.error = reason;
             this._scheduleReconnect();
           }
         }

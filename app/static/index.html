@@ -731,12 +731,11 @@
         <div class="wa-qr-box">
           <img id="waQr" alt="WhatsApp QR code" style="display:none">
           <div id="waQrPlaceholder" class="hint" style="text-align:center;max-width:280px;margin:0">
-            Press <b>Connect WhatsApp</b> to create a QR code.
+            Preparing your QR code…
           </div>
         </div>
-        <div class="wa-status"><span class="wa-dot" id="waDot"></span><span id="waStatusText">Not connected</span></div>
+        <div class="wa-status"><span class="wa-dot" id="waDot"></span><span id="waStatusText">Starting…</span></div>
         <div class="row">
-          <button class="btn primary grow" id="btnWaConnect">Connect WhatsApp</button>
           <button class="btn" id="btnWaDisconnect" style="display:none">Disconnect</button>
         </div>
         <div class="hint" id="waHelp" style="margin:0">
@@ -1379,6 +1378,7 @@ document.querySelectorAll(".sbtabs .tab").forEach(t => {
 let waPollTimer = null;
 let waStatus = null;
 let waWebhookEnabled = false;
+let waStarting = false;
 
 function waSetStatus(text, kind) {
   const dot = $("waDot");
@@ -1398,7 +1398,6 @@ function renderWhatsApp(s) {
   const qr = s && s.qr;
   const img = $("waQr");
   const ph = $("waQrPlaceholder");
-  const connect = $("btnWaConnect");
   const disconnect = $("btnWaDisconnect");
   const help = $("waHelp");
 
@@ -1406,56 +1405,60 @@ function renderWhatsApp(s) {
     img.style.display = "none";
     ph.style.display = "none";
     waSetStatus("Connected" + (s.phone ? " · +" + s.phone : ""), "on");
-    connect.style.display = "none";
     disconnect.style.display = "";
     help.innerHTML = "This WhatsApp is linked. Every new message it receives is answered by <b>" + esc(state.appName || "this app") + "</b>.";
   } else if (status === "qr" && qr) {
-    img.src = qr;
+    if (img.dataset.src !== qr) {
+      img.src = qr;
+      img.dataset.src = qr;
+    }
     img.style.display = "block";
     ph.style.display = "none";
     waSetStatus("Scan this QR code with WhatsApp", "wait");
-    connect.style.display = "none";
     disconnect.style.display = "";
-    help.innerHTML = "On the phone that owns this WhatsApp: <b>WhatsApp → Settings → Linked devices → Link a device</b>, then scan the code above.";
+    help.innerHTML = "On the phone that owns this WhatsApp: <b>WhatsApp → Settings → Linked devices → Link a device</b>, then scan the code above. Keep this dialog open while scanning.";
   } else if (status === "starting" || status === "connecting") {
     img.style.display = "none";
     ph.style.display = "";
     ph.textContent = "Preparing the QR code…";
     waSetStatus("Starting…", "wait");
-    connect.style.display = "none";
     disconnect.style.display = "";
     help.innerHTML = "This can take a few seconds.";
   } else if (status === "disconnected") {
     img.style.display = "none";
     ph.style.display = "";
     ph.textContent = "Reconnecting to WhatsApp…";
-    waSetStatus("Disconnected — reconnecting…", "wait");
-    connect.style.display = "none";
+    waSetStatus("Reconnecting…", "wait");
     disconnect.style.display = "";
-    help.innerHTML = "The connection dropped. It will retry automatically, or press Disconnect and Connect again.";
+    help.innerHTML = "The connection dropped. A fresh QR will appear automatically.";
+  } else if (status === "expired") {
+    img.style.display = "none";
+    ph.style.display = "";
+    ph.textContent = "Refreshing the QR code…";
+    waSetStatus("QR expired — refreshing…", "wait");
+    disconnect.style.display = "none";
+    help.innerHTML = "A new code is generated automatically while this tab is open.";
   } else if (status === "logged_out") {
     img.style.display = "none";
     ph.style.display = "";
-    ph.textContent = "Press Connect WhatsApp to link a device again.";
+    ph.textContent = "Close and reopen the WhatsApp tab to generate a new QR.";
     waSetStatus("Device unlinked", "err");
-    connect.style.display = "";
     disconnect.style.display = "none";
-    help.innerHTML = "WhatsApp removed this linked device. Connect again and scan a fresh QR.";
+    help.innerHTML = "WhatsApp removed this linked device. Reopen this tab to scan a fresh QR.";
   } else if (status === "error") {
     img.style.display = "none";
     ph.style.display = "";
-    ph.textContent = "Could not start WhatsApp. Try again.";
+    ph.textContent = "Could not start WhatsApp. Close and reopen this tab to try again.";
     waSetStatus(s.error || "Connection error", "err");
-    connect.style.display = "";
     disconnect.style.display = "none";
+    help.innerHTML = "If this keeps happening, check the gateway service on the server.";
   } else {
     img.style.display = "none";
     ph.style.display = "";
-    ph.textContent = "Press Connect WhatsApp to create a QR code.";
+    ph.textContent = "No QR code right now.";
     waSetStatus("Not connected", "");
-    connect.style.display = "";
     disconnect.style.display = "none";
-    help.innerHTML = "On the phone that owns this WhatsApp: <b>WhatsApp → Settings → Linked devices → Link a device</b>, then scan the code above. Keep this dialog open while scanning.";
+    help.innerHTML = "Close and reopen this tab to generate a fresh QR code.";
   }
 
   if (status === "connected" && !waWebhookEnabled) {
@@ -1465,23 +1468,50 @@ function renderWhatsApp(s) {
 
   if (state._appDetail && state._appDetail.enabled === false) {
     waSetStatus("App is disabled — turn it on in Apps → Status first", "err");
-    connect.disabled = true;
-  } else {
-    connect.disabled = false;
   }
 }
 
 async function loadWhatsAppStatus(showErrors) {
-  if (!state.appId) { renderWhatsApp(null); return; }
+  if (!state.appId) { renderWhatsApp(null); return null; }
   try {
     const s = await api("/apps/" + state.appId + "/whatsapp/status");
     waStatus = s;
     renderWhatsApp(s);
+    return s;
   } catch (e) {
     waStatus = { status: "error", error: e.message };
     renderWhatsApp(waStatus);
     if (showErrors) toast(e.message);
+    return null;
   }
+}
+
+async function startWhatsAppSession(showErrors) {
+  if (!state.appId || waStarting) return null;
+  waStarting = true;
+  try {
+    const s = await api("/apps/" + state.appId + "/whatsapp/connect", { method: "POST" });
+    waStatus = s;
+    renderWhatsApp(s);
+    loadWebhookConfig();
+    return s;
+  } catch (e) {
+    waStatus = { status: "error", error: e.message };
+    renderWhatsApp(waStatus);
+    if (showErrors) toast(e.message);
+    return null;
+  } finally {
+    waStarting = false;
+  }
+}
+
+/* Opening the WhatsApp tab is all it takes: reuse a live session, otherwise
+   start one and show its QR immediately. */
+async function ensureWhatsAppSession(showErrors) {
+  if (!state.appId) { renderWhatsApp(null); return null; }
+  const s = await loadWhatsAppStatus(showErrors);
+  if (s && ["starting", "qr", "connecting", "connected"].includes(s.status)) return s;
+  return startWhatsAppSession(showErrors);
 }
 
 function stopWaPolling() {
@@ -1489,9 +1519,10 @@ function stopWaPolling() {
 }
 function startWaPolling() {
   stopWaPolling();
-  waPollTimer = setInterval(() => {
+  waPollTimer = setInterval(async () => {
     if (!$("waScrim").classList.contains("open")) { stopWaPolling(); return; }
-    loadWhatsAppStatus(false);
+    const s = await loadWhatsAppStatus(false);
+    if (s && s.status === "expired") startWhatsAppSession(false);
   }, 2500);
 }
 
@@ -1506,8 +1537,8 @@ function openWhatsApp() {
   $("waScrim").classList.add("open");
   renderWhatsApp(waStatus && waStatus.status ? waStatus : null);
   loadWebhookConfig();
-  loadWhatsAppStatus(true);
   startWaPolling();
+  ensureWhatsAppSession(true);
 }
 function closeWhatsApp() {
   stopWaPolling();
@@ -1519,23 +1550,6 @@ $("waScrim").addEventListener("click", (e) => { if (e.target === $("waScrim")) c
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("waScrim").classList.contains("open")) closeWhatsApp();
 });
-
-$("btnWaConnect").onclick = async () => {
-  if (!state.appId) return toast("Select an app first");
-  const btn = $("btnWaConnect");
-  btn.disabled = true; btn.textContent = "Connecting…";
-  try {
-    const s = await api("/apps/" + state.appId + "/whatsapp/connect", { method: "POST" });
-    waStatus = s;
-    renderWhatsApp(s);
-    loadWebhookConfig();
-    toast("WhatsApp pairing started — scan the QR", "ok");
-  } catch (e) {
-    toast(e.message);
-    await loadWhatsAppStatus(false);
-  }
-  btn.disabled = false; btn.textContent = "Connect WhatsApp";
-};
 
 $("btnWaDisconnect").onclick = () => {
   if (!state.appId) return;
@@ -1785,7 +1799,7 @@ async function selectApp(id, nameHint) {
     waStatus = null;
     if ($("waScrim").classList.contains("open")) {
       $("waTitle").textContent = "WhatsApp — " + a.name;
-      loadWhatsAppStatus(false);
+      ensureWhatsAppSession(false);
     }
     if (LEAD_OUTPUT_ENABLED) loadLeadConfig();
     if (isMobile()) setSidebar(true);

@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.8.1 — WhatsApp QR pairing fixes (2026-12-08)
+
+### Fixed
+- **No more "Connect WhatsApp" button.** Opening the sidebar WhatsApp tab now
+  starts the session and renders the QR immediately.
+- **QR no longer churns.** Every code now stays valid for 60s
+  (`WA_GATEWAY_QR_TIMEOUT_MS`) instead of Baileys' 20s follow-up codes, the
+  dialog stops re-setting the same image on every poll, and an expired code is
+  only refreshed while the dialog is open.
+- **Scanning no longer fails with "check your internet connection."** Baileys
+  7.1.1 crashed ACKing pairing notifications before the companion has an
+  identity (`creds.me` undefined); `wa-gateway/scripts/patch-baileys.mjs`
+  (run by `npm install`) backports the upstream fix. The gateway also presents
+  a Chrome/macOS fingerprint and logs the exact close code/reason.
+
 ## v1.8.0 — WhatsApp QR connect + credentials dialog (2026-12-08)
 
 ### New

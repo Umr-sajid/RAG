@@ -24,9 +24,16 @@ WhatsApp phone ──scan QR──▶ Baileys socket (this service)
 - Conversation threads are isolated per sender (`wa:<sender>`).
 - Only direct chats are answered by default. Set `WA_GATEWAY_GROUPS=true` to
   answer group chats too.
+- Opening the console's WhatsApp tab starts the session and renders the QR
+  immediately; there is no separate connect button. Each code stays valid for
+  `WA_GATEWAY_QR_TIMEOUT_MS`, and an expired code is refreshed only while the
+  dialog is open.
 - A linked session survives gateway restarts (credentials are stored under
   `data/sessions/<app-id>/`). Unscanned QR attempts are not persisted.
 - The console's "Disconnect" unlinks the device and deletes its credentials.
+- `npm install` runs `scripts/patch-baileys.mjs`. It backports a one-line
+  upstream fix that lets an unpaired companion ACK pairing notifications;
+  without it WhatsApp can reject the scan with "check your internet connection".
 
 ## Setup
 
@@ -46,6 +53,7 @@ sudo systemctl enable --now rag-wa-gateway.service
 | `WA_GATEWAY_TOKEN` | required | Shared secret checked on every request |
 | `WA_GATEWAY_DATA_DIR` | `./data` | Session credentials + `sessions.json` |
 | `WA_GATEWAY_GROUPS` | `false` | Answer group chats too |
+| `WA_GATEWAY_QR_TIMEOUT_MS` | `60000` | How long one pairing QR stays valid |
 | `WA_GATEWAY_WEBHOOK_TIMEOUT_MS` | `90000` | Max wait for a RAG answer |
 
 The RAG API needs the same token in its `.env`:
