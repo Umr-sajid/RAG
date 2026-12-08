@@ -518,7 +518,10 @@ async def _run_query_impl(
             gen_res = await generate_answer(
                 query=query_text,
                 context=history,
-                max_tokens=120,
+                # 600 (not 120): reasoning/thinking models spend part of the
+                # token budget on hidden thinking, so a small cap truncates
+                # the visible reply mid-sentence. (Same fix as test branch.)
+                max_tokens=600,
                 app_name=app.name,
                 timeout=generation_timeout,
                 system_prompt=_with_memory_instruction(GREETING_SYSTEM_PROMPT, history),
