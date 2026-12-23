@@ -1,657 +1,343 @@
 """
-rag_engine.py  -  Simplified OOP version of our RAG engine (for presentation)
+rag_engine.py - hamara RAG engine, bilkul aasan version (sirf 5 classes!)
 
-WHAT IS THIS FILE?
-------------------
-This is a small, easy-to-understand version of the real RAG pipeline,
-rewritten using basic OOP (classes) and MOCKED data. It needs no database,
-no Redis, no API key and no internet - pure Python standard library only.
+SOCHNA BILKUL AASAAN HAI:
+    User sawal puchta hai
+        -> engine sahi chunks (chhote tukray) dhoondta hai
+        -> un me se best 3 chun kar jawab deta hai.
 
-    Run it:   python3 rag_engine.py
+WRAPPER matlab kya hai?
+    Wrapper = ek dabba (box). Bahar se sirf EK button dikhta hai,
+    andar saara kaam chhupa hota hai.
+    Example:  engine.ask("Refund policy kya hai?")
+    Button dabao -> andar cache check, search, rerank, jawab -
+    sab kuch ho jata hai. Bahar wale ko ye sab nahi pata.
 
-HOW DOES THIS MAP TO THE REAL (PRODUCTION) APPLICATION?
--------------------------------------------------------
-Real app (yourbot.dedyn.io) is split into many service files. This one
-teaching file puts the same ideas into simple classes:
+RUN KARNA:  python3 rag_engine.py
 
-    Real production file                     This file (OOP demo)
-    ---------------------------------------  --------------------------------
-    app/routers/query.py  (_run_query_impl)  RAGEngine.query()      <- wrapper
-    app/services/caching.py  (Redis)         SimpleCache            (dict)
-    app/services/embedding.py (fastembed)    SimpleEmbedder         (mock)
-    app/services/chunking.py                 TextChunker
-    app/services/retrieval.py (BM25+vector)  KeywordRetriever + VectorRetriever
-                                             + RankFusion (RRF)
-    app/services/reranking.py (cross-enc.)   SimpleReranker
-    app/services/generation.py build_context ContextBuilder
-    app/services/generation.py generate_answer MockGenerator         (no LLM)
+======================================================================
+4 PILLARS KAHAN HAIN? (sir yehi puchega - file me dhundna aasan hai)
+======================================================================
+1) ENCAPSULATION (dabba band rakhna)
+   Chunk._text , RAGEngine._chunks , RAGEngine._cache
+   -> naam se pehle "_" matlab "private". Bahar wala inhe seedha
+      change nahi kar sakta. Sirf method (add_document / ask) se kaam hoga.
+2) INHERITANCE (bachcha class, parent class se rule leta hai)
+   KeywordRetriever(BaseRetriever)
+   -> BaseRetriever kehta hai "har retriever ke paas search() hona chahiye".
+3) ABSTRACTION (sirf rule, kaam nahi)
+   BaseRetriever khud search NAHI karta. Wo sirf rule banata hai
+   (@abstractmethod). Asli kaam bachcha class (KeywordRetriever) karta hai.
+4) POLYMORPHISM (ek naam, alag kaam chal sakta hai)
+   RAGEngine sirf ye kehta hai:  retriever.search(...)
+   Aaj andar KeywordRetriever hai. Kal koi aur retriever de do,
+   engine ka code same rahega, sirf andar ka kaam badal jayega.
 
-The STEP ORDER is the same as production:
-    question -> cache check -> retrieve (top ~10) -> rerank (top 3)
-             -> build context -> generate answer -> cache + return
+Extra point (composition): RAGEngine ke ANDAR retriever aur reranker
+objects hain. Matlab engine "has-a" (rakhta hai) retriever. Ye OOP ki
+achi practice hai - sir ko ye bhi bata sakte ho.
 
-BASIC OOP CONCEPTS USED IN THIS FILE (sir may ask these!)
-----------------------------------------------------------
-1. Class & Object      : RAGEngine, SimpleCache, ...  engine = RAGEngine()
-2. __init__ / self     : every class sets up its own data in __init__
-3. Encapsulation       : private data shown with _  e.g. self._chunks,
-                         self._store  - outside code uses safe methods only
-4. Inheritance         : BaseRetriever -> KeywordRetriever, VectorRetriever
-                         BaseReranker  -> SimpleReranker
-5. Abstraction (ABC)   : BaseRetriever / BaseReranker define the "job"
-                         every child MUST do, without doing the work itself
-6. Polymorphism        : RAGEngine only calls retriever.search(...) and
-                         reranker.rerank(...) - it does not care which
-                         subclass is inside. Swap the object = swap behaviour.
-7. Composition         : RAGEngine HAS-A embedder, retrievers, reranker,
-                         cache, generator (it is not one of them; it owns them)
-8. Wrapper / Facade    : RAGEngine.query() is ONE wrapper method hiding the
-                         whole 6-step pipeline. embed_query() wraps embed_text().
-9. @property           : engine.chunks  (read-only view of private _chunks)
-10. Class vs instance  : RAGEngine.total_queries is shared by ALL objects;
-                         self._chunks belongs to ONE object only.
+======================================================================
+MAIN.PY SE ISKO CALL KAISE KARTE HAIN? (connection samajhna sab se zaroori)
+======================================================================
+Asli app me `main.py` (FastAPI route) user ka sawal leta hai.
+Phir wo is engine ko bulata hai - bilkul aise:
+
+    from rag_engine import RAGEngine
+
+    engine = RAGEngine()                                    # engine banao
+    engine.add_document("Refund 14 din me milega...", "refund.txt")
+                                                            # input 1: document ka text
+    result = engine.ask("Refund policy kya hai?")           # input 2: user ka sawal
+    print(result["answer"])                                 # output: jawab
+
+Neeche file ke akhir me DEMO me bilkul yehi 3 lines chala kar dikhayi hain.
+Real production me engine ki jagah asal services hain (chunking, embedding,
+retrieval, reranking, generation - app/services/ wali files), lekin steps
+bilkul yehi hain:  add document -> sawal -> search -> rerank -> jawab.
 """
 
 import hashlib
 import math
 import re
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Tuple
 
 
-# ---------------------------------------------------------------------------
-# Small helper functions (plain functions - not every helper needs a class)
-# ---------------------------------------------------------------------------
+# ======================================================================
+# CLASS 1: Chunk - text ka ek chhota tukra
+# ======================================================================
+class Chunk:
+    """Ek chhota tukra (piece) of text. Jaise ek page ka ek hissa."""
 
-def _words(text: str) -> List[str]:
-    """Break text into lowercase words. Example: 'Refund Policy!' -> ['refund','policy']"""
+    def __init__(self, text, source):
+        self._text = text        # _ = private (ENCAPSULATION)
+        self.source = source     # ye file konsi hai? (refund.txt waghera)
+
+    @property
+    def text(self):
+        # Bahar wala chunk.text padh sakta hai, lekin badal nahi sakta.
+        return self._text
+
+    def __repr__(self):
+        return "Chunk(" + self.source + ")"
+
+
+# ======================================================================
+# WRAPPER FUNCTIONS (ye classes nahi hain, sirf chhote aasan dabbe hain)
+# ======================================================================
+def words(text):
+    """Wrapper: text do, words ki list milegi.
+    'Refund Policy!' -> ['refund', 'policy']"""
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
-def _normalize_query(query: str) -> str:
-    """Make two questions that MEAN the same look the same for the cache.
-
-    'What is the refund policy?' and '  what is the refund policy  '
-    must hit the same cache key, so we trim, lowercase and remove '?'.
-    (Real app does the same job in services/caching.py: normalize_query.)
-    """
-    cleaned = re.sub(r"\s+", " ", query.strip().lower())
-    return cleaned.strip("?.! ")
-
-
-# ---------------------------------------------------------------------------
-# CLASS 1: RAGConfig - settings object (encapsulation of configuration)
-# ---------------------------------------------------------------------------
-
-class RAGConfig:
-    """Settings for one RAG engine. One object = one app's settings.
-
-    In production each tenant app has its own config row in the database
-    (top_k, rerank_top_k, max tokens...). Here it is just a Python object.
-    """
-
-    def __init__(self, top_k_retrieval: int = 10, top_k_rerank: int = 3,
-                 max_context_chars: int = 1000):
-        self.top_k_retrieval = top_k_retrieval    # how many chunks to fetch first
-        self.top_k_rerank = top_k_rerank          # how many to keep after reranking
-        self.max_context_chars = max_context_chars  # budget for the final context
-
-    def __repr__(self) -> str:
-        return (f"RAGConfig(top_k_retrieval={self.top_k_retrieval}, "
-                f"top_k_rerank={self.top_k_rerank}, "
-                f"max_context_chars={self.max_context_chars})")
+def make_chunks(text, source):
+    """Wrapper: bara text do -> Chunk ki list milegi.
+    Pehle paragraphs (ₙₙ) par kato, bara paragraph ho to
+    40 words ke tukron me kaato (5 words overlap rakho taake
+    adha sentence agle tukray me pura mil jaye)."""
+    chunks = []
+    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
+    for para in paragraphs:
+        all_words = para.split()
+        if len(all_words) <= 40:
+            chunks.append(Chunk(para, source))
+        else:
+            for start in range(0, len(all_words), 35):   # 40 - 5 overlap
+                piece = " ".join(all_words[start:start + 40])
+                chunks.append(Chunk(piece, source))
+    return chunks
 
 
-# ---------------------------------------------------------------------------
-# CLASS 2: DocumentChunk - one small piece of text (a "chunk")
-# ---------------------------------------------------------------------------
-
-class DocumentChunk:
-    """One chunk of text with its id and source file name.
-
-    Production equivalent: a row in the `chunks` table / ChunkScore object.
-    """
-
-    def __init__(self, chunk_id: int, content: str, source: str = "manual"):
-        self.chunk_id = chunk_id          # instance variable (belongs to this object)
-        self.content = content
-        self.source = source
-
-    @property
-    def word_count(self) -> int:
-        """@property lets us write chunk.word_count like an attribute,
-        while Python still runs this method behind the scenes."""
-        return len(_words(self.content))
-
-    def __repr__(self) -> str:
-        return f"DocumentChunk(id={self.chunk_id}, source={self.source!r}, words={self.word_count})"
+def embed(text):
+    """Wrapper: text do -> numbers ki list milegi.
+    Ye text ka 'fingerprint' hai. Milta julta text = milte jultay numbers.
+    (Real app me ye kaam ek asal AI model karta hai, yahan mock hai.)"""
+    vector = [0.0] * 32
+    for word in words(text):
+        slot = int(hashlib.sha256(word.encode()).hexdigest(), 16) % 32
+        vector[slot] += 1.0
+    return vector
 
 
-# ---------------------------------------------------------------------------
-# CLASS 3: TextChunker - splits a long document into small chunks
-# ---------------------------------------------------------------------------
-
-class TextChunker:
-    """Wrapper around chunking logic: text in -> list[DocumentChunk] out.
-
-    Why chunk at all? An LLM/database works better with small pieces.
-    We SPLIT first by paragraphs, then by a sliding window of words
-    (with a little overlap, so a sentence cut in half still appears whole
-    in the next chunk). Real app: services/chunking.py (tiktoken based).
-    """
-
-    def __init__(self, max_words: int = 40, overlap_words: int = 5):
-        self.max_words = max_words
-        self.overlap_words = overlap_words
-        self._next_id = 1                 # private: only this class changes it
-
-    def chunk(self, text: str, source: str = "manual") -> List[DocumentChunk]:
-        chunks: List[DocumentChunk] = []
-        paragraphs = [p.strip() for p in re.split(r"\n\n+", text) if p.strip()]
-
-        for para in paragraphs:
-            words = para.split()
-            if len(words) <= self.max_words:
-                chunks.append(self._make_chunk(para, source))
-            else:
-                # Sliding window: take max_words, step forward (max-overlap)
-                step = self.max_words - self.overlap_words
-                for start in range(0, len(words), step):
-                    piece = " ".join(words[start:start + self.max_words])
-                    if piece.strip():
-                        chunks.append(self._make_chunk(piece, source))
-        return chunks
-
-    def _make_chunk(self, content: str, source: str) -> DocumentChunk:
-        """Private helper (single leading _ = 'for internal use').
-        Creates one chunk and moves the id counter forward by 1."""
-        chunk = DocumentChunk(self._next_id, content, source)
-        self._next_id += 1
-        return chunk
+def cosine(a, b):
+    """Wrapper: do number-lists do, jawab milega 0 se 1 tak.
+    1 = bilkul same matlib, 0 = bilkul alag."""
+    dot = sum(x * y for x, y in zip(a, b))
+    size_a = math.sqrt(sum(x * x for x in a))
+    size_b = math.sqrt(sum(y * y for y in b))
+    if size_a == 0 or size_b == 0:
+        return 0.0
+    return dot / (size_a * size_b)
 
 
-# ---------------------------------------------------------------------------
-# CLASS 4: SimpleEmbedder (MOCK embedding) - text -> list of numbers
-# ---------------------------------------------------------------------------
-
-class SimpleEmbedder:
-    """Mock replacement for a real embedding model (fastembed / OpenAI).
-
-    Real idea: an embedding model turns text into a vector (list of floats)
-    so that similar meanings get similar vectors, and we can compare a
-    question with a chunk using cosine similarity.
-
-    Mock idea (easy version): each word votes for ONE slot in a small
-    32-number vector (chosen by a hash). Words shared by question and
-    chunk land in the same slots, so similar texts still score higher.
-    Production: app/services/embedding.py - embed_texts() / embed_query().
-    """
-
-    DIMENSION = 32                        # CLASS variable: shared by all embedders
-
-    def embed_text(self, text: str) -> List[float]:
-        vector = [0.0] * self.DIMENSION
-        for word in _words(text):
-            slot = int(hashlib.sha256(word.encode()).hexdigest(), 16) % self.DIMENSION
-            vector[slot] += 1.0
-        return vector
-
-    def embed_query(self, query: str) -> List[float]:
-        """WRAPPER function: embed_query wraps embed_text for a single
-        question, so callers don't need to build a list themselves.
-        (Same pattern as production: embed_query() wraps embed_texts([text]).)"""
-        return self.embed_text(query)
-
-    @staticmethod
-    def cosine_similarity(a: List[float], b: List[float]) -> float:
-        """@staticmethod = helper that belongs to the class but needs no
-        object data. Cosine similarity: 1.0 = same direction, 0 = unrelated."""
-        dot = sum(x * y for x, y in zip(a, b))
-        norm_a = math.sqrt(sum(x * x for x in a))
-        norm_b = math.sqrt(sum(y * y for y in b))
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-        return dot / (norm_a * norm_b)
+def build_context(chunks):
+    """Wrapper: best chunks do -> ek bara text milega (LIMIT ke andar).
+    Limit is liye hai taake engine ko bohot zyada text na mile."""
+    text = ""
+    for chunk in chunks:
+        piece = "--- " + chunk.source + " ---\n" + chunk.text + "\n\n"
+        if len(text) + len(piece) > 800:     # limit full? ruk jao
+            break
+        text += piece
+    return text
 
 
-# ---------------------------------------------------------------------------
-# CLASS 5 + 6: Retrievers - the "top rankers" (INHERITANCE + ABSTRACTION)
-# ---------------------------------------------------------------------------
+def make_answer(question, chunks):
+    """Wrapper: sawal + best chunks do -> jawab (string) milega.
+    Mock LLM: chunks me se wo sentence uthata hai jo sawal se
+    sab se zyada milta hai. Kuch na milay to seedha 'Sorry' kehta hai -
+    jawab invent nahi karta."""
+    # Chhote words (kya, hai, ki...) ka koi khaas matlab nahi hota,
+    # is liye inhe ginna nahi - warna har sentence match ho jayega.
+    small_words = {"what", "is", "the", "a", "of", "how", "much", "do", "i", "you",
+                   "kya", "hai", "hain", "ki", "ka", "ke", "me", "mein", "se",
+                   "aur", "kitna", "kitni", "kitne", "lagta", "hota", "hoti", "to"}
+    q_words = set(words(question)) - small_words
+    best_sentence, best_score = "", 0
+    for chunk in chunks:
+        for sentence in re.split(r"(?<=[.!?])\s+", chunk.text):
+            if len(words(sentence)) < 4:
+                continue
+            score = len(q_words & set(words(sentence)))
+            if score > best_score:
+                best_score, best_sentence = score, sentence.strip()
+    if best_score == 0:
+        return "Sorry, I could not find this in my documents."
+    return best_sentence
 
-# A scored result is simply: (chunk, score) tuple. Easy to print/explain.
-ScoredChunk = Tuple[DocumentChunk, float]
 
-
+# ======================================================================
+# CLASS 2: BaseRetriever - sirf RULE (ABSTRACTION)
+# ======================================================================
 class BaseRetriever(ABC):
-    """Abstract base class: defines the CONTRACT every retriever must follow.
-
-    It does NOT do any searching itself (that is abstraction). Any child
-    class MUST provide search() - Python will refuse to create an object
-    of a child that forgets it. This guarantees RAGEngine can safely call
-    .search(...) on any retriever (polymorphism)."""
+    """Ye khud search NAHI karta. Ye sirf rule banata hai:
+    'har retriever ke paas search() hona chahiye.'
+    Jo class is rule ko follow na kare, Python uska object banayega hi nahi."""
 
     @abstractmethod
-    def search(self, query: str, chunks: List[DocumentChunk]) -> List[ScoredChunk]:
-        """Return matching chunks as (chunk, score), best first."""
-        raise NotImplementedError
+    def search(self, question, chunks):
+        """Har bachcha class ye function zaroor banayega:
+        sawal + saaray chunks do -> best chunks ki list wapis do."""
+        pass
 
 
-class KeywordRetriever(BaseRetriever):
-    """Ranker #1: KEYWORD search (simplified BM25).
+# ======================================================================
+# CLASS 3: KeywordRetriever - asal search karne wala (INHERITANCE)
+# ======================================================================
+class KeywordRetriever(BaseRetriever):   # <-- INHERITANCE: BaseRetriever ka bachcha
+    """Do tareeqon se score deta hai, phir top 10 deta hai:
+    1) kitnay words sawal se milay (keyword match)
+    2) numbers (embed) kitnay milay (meaning match)
+    Dono mila kar bari score wala chunk upar."""
 
-    Score = how many of the question's words appear in the chunk.
-    Production: PostgreSQL BM25 (ts_rank_cd) in services/retrieval.py.
-    Real BM25 also rewards rare words and punishes very long chunks;
-    here we keep only the core idea so it is easy to explain."""
-
-    def search(self, query: str, chunks: List[DocumentChunk]) -> List[ScoredChunk]:
-        query_words = set(_words(query))
-        if not query_words:
-            return []
-        results: List[ScoredChunk] = []
+    def search(self, question, chunks):
+        q_words = set(words(question))
+        q_numbers = embed(question)
+        scored = []
         for chunk in chunks:
-            overlap = len(query_words & set(_words(chunk.content)))
-            score = overlap / len(query_words)     # 0.0 .. 1.0
-            if score > 0:
-                results.append((chunk, score))
-        results.sort(key=lambda item: item[1], reverse=True)
-        return results
+            word_score = len(q_words & set(words(chunk.text)))
+            number_score = cosine(q_numbers, embed(chunk.text))
+            total = word_score + number_score
+            if total > 0:
+                scored.append((total, chunk))
+        scored.sort(key=lambda item: item[0], reverse=True)   # bari score pehle
+        return [chunk for score, chunk in scored[:10]]         # TOP 10
 
 
-class VectorRetriever(BaseRetriever):
-    """Ranker #2: VECTOR (semantic) search using cosine similarity.
+# ======================================================================
+# CLASS 4: Reranker - top 10 me se best 3 chunne wala
+# ======================================================================
+class Reranker:
+    """Double-check karne wala. Search ne 10 diye, ab ye har chunk ko
+    sawal se dobara mila kar sirf best 3 rakhta hai.
+    Kyun? Kyunke ghalat chunk andar gaya to jawab ghalat hoga."""
 
-    Production: pgvector cosine distance in services/retrieval.py.
-    This retriever proves the composition idea clearly: it HAS-AN embedder
-    (passed in __init__), it does not create one itself."""
+    def rerank(self, question, chunks, top_k=3):
+        q_words = set(words(question))
+        phrase = question.strip().lower()
 
-    def __init__(self, embedder: SimpleEmbedder):
-        self.embedder = embedder
+        def score(chunk):
+            points = len(q_words & set(words(chunk.text)))
+            if phrase in chunk.text.lower():
+                points += 2        # pura sawal bilkul mil gaya to bonus
+            return points
 
-    def search(self, query: str, chunks: List[DocumentChunk]) -> List[ScoredChunk]:
-        query_vector = self.embedder.embed_query(query)
-        results: List[ScoredChunk] = []
-        for chunk in chunks:
-            score = SimpleEmbedder.cosine_similarity(
-                query_vector, self.embedder.embed_text(chunk.content))
-            if score > 0:
-                results.append((chunk, score))
-        results.sort(key=lambda item: item[1], reverse=True)
-        return results
-
-
-# ---------------------------------------------------------------------------
-# CLASS 7: RankFusion - merge both rankers fairly (RRF)
-# ---------------------------------------------------------------------------
-
-class RankFusion:
-    """Reciprocal Rank Fusion (RRF): merge two ranked lists into ONE ranking.
-
-    Problem: keyword scores (0..1) and vector scores (0..1) are not directly
-    comparable. RRF ignores the raw scores and uses POSITIONS instead:
-        fused_score = 1/(60 + rank_in_list_1) + 1/(60 + rank_in_list_2)
-    A chunk ranked #1 by both retrievers wins. Simple, fair, no tuning.
-    Production: same RRF (k=60) inside hybrid_search() in retrieval.py.
-    """
-
-    @staticmethod
-    def fuse(ranked_lists: List[List[ScoredChunk]], top_k: int) -> List[ScoredChunk]:
-        fused_scores: Dict[int, float] = {}
-        chunk_by_id: Dict[int, DocumentChunk] = {}
-        for ranked in ranked_lists:                       # each retriever's list
-            for rank, (chunk, _score) in enumerate(ranked):  # rank = 0, 1, 2...
-                fused_scores[chunk.chunk_id] = (
-                    fused_scores.get(chunk.chunk_id, 0.0) + 1.0 / (60 + rank + 1))
-                chunk_by_id[chunk.chunk_id] = chunk
-        fused = [(chunk_by_id[cid], score) for cid, score in fused_scores.items()]
-        fused.sort(key=lambda item: item[1], reverse=True)
-        return fused[:top_k]
+        best = sorted(chunks, key=score, reverse=True)
+        return best[:top_k]        # TOP 3
 
 
-# ---------------------------------------------------------------------------
-# CLASS 8 + 9: Reranker - re-score the top candidates (INHERITANCE again)
-# ---------------------------------------------------------------------------
-
-class BaseReranker(ABC):
-    """Abstract contract for rerankers: take (chunk, score) list, return
-    the best top_k in a better order."""
-
-    @abstractmethod
-    def rerank(self, query: str, candidates: List[ScoredChunk],
-               top_k: int) -> List[ScoredChunk]:
-        raise NotImplementedError
-
-
-class SimpleReranker(BaseReranker):
-    """Mock reranker (production: local cross-encoder ms-marco-MiniLM,
-    fallback = one batched LLM scoring call - services/reranking.py).
-
-    Why rerank AFTER retrieval? Retrieval casts a wide net (top 10).
-    The reranker looks closely at each candidate vs the question and
-    keeps only the best few (top 3) for the final answer - precision first.
-    Mock scoring: word overlap + bonus if the full question phrase appears."""
-
-    def rerank(self, query: str, candidates: List[ScoredChunk],
-               top_k: int) -> List[ScoredChunk]:
-        query_words = set(_words(query))
-        phrase = query.strip().lower()
-        rescored: List[ScoredChunk] = []
-        for chunk, old_score in candidates:
-            chunk_words = set(_words(chunk.content))
-            overlap_ratio = (len(query_words & chunk_words) / len(query_words)
-                             if query_words else 0.0)
-            phrase_bonus = 0.5 if phrase and phrase in chunk.content.lower() else 0.0
-            new_score = overlap_ratio * 2.0 + phrase_bonus + old_score * 0.1
-            rescored.append((chunk, new_score))
-        rescored.sort(key=lambda item: item[1], reverse=True)
-        return rescored[:top_k]
-
-
-# ---------------------------------------------------------------------------
-# CLASS 10: SimpleCache - private dict cache (ENCAPSULATION demo)
-# ---------------------------------------------------------------------------
-
-class SimpleCache:
-    """Cache wrapper: same question asked twice = answer once, reuse twice.
-
-    Production: Redis with TTL in services/caching.py.
-    Here: a plain dict, but the OOP point is identical - the storage
-    (self._store) is PRIVATE. Nobody outside touches the dict directly;
-    they must use get()/put(). That is encapsulation.
-    """
-
-    def __init__(self):
-        self._store: Dict[str, dict] = {}
-        self._hits = 0
-        self._misses = 0
-
-    def get(self, query: str) -> Optional[dict]:
-        key = _normalize_query(query)
-        if key in self._store:
-            self._hits += 1
-            return self._store[key]
-        self._misses += 1
-        return None
-
-    def put(self, query: str, result: dict) -> None:
-        self._store[_normalize_query(query)] = result
-
-    @property
-    def hits(self) -> int:
-        return self._hits
-
-    @property
-    def misses(self) -> int:
-        return self._misses
-
-    def __len__(self) -> int:
-        return len(self._store)
-
-
-# ---------------------------------------------------------------------------
-# CLASS 11: ContextBuilder - pack chunks into one text under a budget
-# ---------------------------------------------------------------------------
-
-class ContextBuilder:
-    """Builds the context block that is handed to the generator.
-
-    Production: build_context() in services/generation.py, capped by
-    max_context_tokens (~2500). Here the budget is characters, same idea."""
-
-    def __init__(self, max_chars: int = 1000):
-        self.max_chars = max_chars
-
-    def build(self, scored_chunks: List[ScoredChunk]) -> str:
-        blocks: List[str] = []
-        used = 0
-        for index, (chunk, _score) in enumerate(scored_chunks, start=1):
-            block = f"--- Source [{index}] ({chunk.source}) ---\n{chunk.content}\n\n"
-            if used + len(block) > self.max_chars:
-                break                      # budget full: stop, don't exceed it
-            blocks.append(block)
-            used += len(block)
-        return "".join(blocks).strip()
-
-
-# ---------------------------------------------------------------------------
-# CLASS 12: MockGenerator - makes the final answer WITHOUT any LLM API
-# ---------------------------------------------------------------------------
-
-class MockGenerator:
-    """Mock replacement for the real LLM call (generate_answer()).
-
-    Real app sends context+question to Gemini/OpenAI and gets a written
-    answer. For a classroom demo with no API key, this mock does the
-    honest equivalent: it picks the sentence(s) from the retrieved chunks
-    that overlap most with the question and returns them as the answer.
-    """
-
-    # Stop-words carry no topic meaning, so they must not count as a
-    # "match". Without this, 'What is the capital of France?' would falsely
-    # match any chunk containing the word 'is'.
-    _STOPWORDS = {"what", "is", "the", "a", "an", "of", "how", "much", "does",
-                  "do", "can", "i", "you", "me", "in", "on", "for", "and", "to"}
-
-    def generate(self, query: str, chunks: List[DocumentChunk]) -> str:
-        query_words = set(_words(query)) - self._STOPWORDS
-        best_sentences: List[Tuple[int, str]] = []
-        for chunk in chunks:
-            for sentence in re.split(r"(?<=[.!?])\s+", chunk.content):
-                sentence = sentence.strip()
-                if len(_words(sentence)) < 4:     # skip tiny fragments/headers
-                    continue
-                overlap = len(query_words & set(_words(sentence)))
-                best_sentences.append((overlap, sentence))
-        # Honest failure case: no meaningful word matched -> say so instead
-        # of inventing an answer (real app does the same: no context, no answer).
-        if not best_sentences or max(score for score, _s in best_sentences) == 0:
-            return "I could not find anything relevant in the documents."
-        best_sentences.sort(key=lambda item: item[0], reverse=True)
-        top = [s for _score, s in best_sentences[:2] if s]
-        return " ".join(top) if top else "I could not find anything relevant in the documents."
-
-
-# ---------------------------------------------------------------------------
-# CLASS 13: RAGEngine - the WRAPPER / FACADE (composition of everything)
-# ---------------------------------------------------------------------------
-
+# ======================================================================
+# CLASS 5: RAGEngine - MAIN CLASS (wrapper dabba, sab iske andar hai)
+# ======================================================================
 class RAGEngine:
-    """The main class. This is the object the rest of an application uses.
+    """Bahar wala sirf 2 kaam dekhta hai:
+        engine.add_document(text, source)   # document andar daalo
+        engine.ask("sawal?")                # sawal puchho, jawab lo
+    Baaki saara kaam (cache, search, rerank, jawab) andar chhupa hai.
+    COMPOSITION: iske andar retriever + reranker objects rehte hain."""
 
-    COMPOSITION: RAGEngine HAS-A config, embedder, two retrievers, reranker,
-    cache, chunker, context builder and generator. It does not inherit
-    their jobs - it COORDINATES them. That is why the same engine code works
-    unchanged if we swap SimpleReranker for a better one (polymorphism).
+    total_asked = 0    # class variable: SAB engines ke liye ek hi counter
 
-    WRAPPER IDEA: outside code only learns TWO methods - ingest & query.
-    All pipeline steps (cache -> retrieve -> fuse -> boost -> rerank ->
-    context -> generate) are hidden inside query(). In production, the
-    FastAPI route POST /query/{app_id} (routers/query.py) plays exactly
-    this wrapper role and calls the service functions in the same order.
-    """
+    def __init__(self, retriever=None, reranker=None):
+        # POLYMORPHISM: retriever koi bhi ho sakta hai jo BaseRetriever ka
+        # bachcha ho. Engine sirf .search() bulayega, andar ka nahi dekhega.
+        self.retriever = retriever or KeywordRetriever()
+        self.reranker = reranker or Reranker()
+        self._chunks = []      # private: hamari knowledge (documents)
+        self._cache = {}       # private: pehle wale jawab (phir se kaam na ho)
 
-    total_queries = 0        # CLASS variable: ONE counter shared by ALL engines
-
-    def __init__(self, config: Optional[RAGConfig] = None,
-                 embedder: Optional[SimpleEmbedder] = None,
-                 reranker: Optional[BaseReranker] = None,
-                 cache: Optional[SimpleCache] = None):
-        # Dependency injection: objects are passed IN (or sensible defaults
-        # are created). This is what makes swapping parts easy to explain.
-        self.config = config or RAGConfig()
-        self.embedder = embedder or SimpleEmbedder()
-        self.keyword_retriever = KeywordRetriever()
-        self.vector_retriever = VectorRetriever(self.embedder)
-        self.reranker = reranker or SimpleReranker()
-        self.cache = cache or SimpleCache()
-        self.chunker = TextChunker()
-        self.context_builder = ContextBuilder(self.config.max_context_chars)
-        self.generator = MockGenerator()
-        self._chunks: List[DocumentChunk] = []     # private knowledge base
-
-    # -- encapsulation: read-only view of the private list ------------------
     @property
-    def chunks(self) -> List[DocumentChunk]:
-        """Returns a COPY, so outside code cannot corrupt self._chunks."""
+    def chunks(self):
+        # ENCAPSULATION: bahar ko COPY milti hai, asli list nahi.
+        # Is liye bahar wala hamaray chunks kharab nahi kar sakta.
         return list(self._chunks)
 
-    # -- ingestion (production: POST /ingest -> chunking -> embed -> store) -
-    def ingest_text(self, text: str, source: str = "manual") -> int:
-        """Chunk one text and add the chunks to this engine's knowledge base.
-        Returns how many chunks were added."""
-        new_chunks = self.chunker.chunk(text, source=source)
-        self._chunks.extend(new_chunks)
-        return len(new_chunks)
+    @property
+    def cache_size(self):
+        return len(self._cache)
 
-    def ingest_documents(self, documents: List[Tuple[str, str]]) -> int:
-        """Wrapper: ingest many (source, text) pairs in one call."""
-        total = 0
-        for source, text in documents:
-            total += self.ingest_text(text, source=source)
-        return total
+    def add_document(self, text, source="doc.txt"):
+        """Wrapper: document ka text do -> andar chunks ban kar
+        hamari knowledge me add ho jayein ge. Kitnay chunks banay, wo return."""
+        self._chunks.extend(make_chunks(text, source))
+        return len(self._chunks)
 
-    # -- retrieval wrapper (production: hybrid_search in retrieval.py) ------
-    def _retrieve(self, query: str) -> List[ScoredChunk]:
-        """Private wrapper: run BOTH rankers, fuse with RRF, apply a small
-        exact-number boost, and return the top_k_retrieval candidates."""
-        by_keyword = self.keyword_retriever.search(query, self._chunks)
-        by_vector = self.vector_retriever.search(query, self._chunks)
-        fused = RankFusion.fuse([by_keyword, by_vector], self.config.top_k_retrieval)
+    def ask(self, question):
+        """Wrapper (MAIN DABBA): sawal do -> jawab milega.
+        Andar 5 steps hain, bahar wale ko ek bhi nahi pata:
+          1. Cache dekho (pehle pucha hai? to purana jawab hi do)
+          2. Search karo   -> top 10 chunks
+          3. Rerank karo   -> top 3 chunks
+          4. Context banao -> 1 bara text (limit ke andar)
+          5. Jawab banao   -> aur cache me save kar do"""
+        RAGEngine.total_asked += 1
 
-        # Regex/exact boost (simplified): if the question contains a number
-        # like '999' and a chunk contains that exact number, boost it x2.
-        # Production does this with regex_boost_patterns + exact-match lookup.
-        numbers = re.findall(r"\d+", query)
-        if numbers:
-            boosted: List[ScoredChunk] = []
-            for chunk, score in fused:
-                if any(re.search(rf"\b{re.escape(n)}\b", chunk.content) for n in numbers):
-                    score = score * 2.0
-                boosted.append((chunk, score))
-            boosted.sort(key=lambda item: item[1], reverse=True)
-            fused = boosted
-        return fused
+        # Step 1: cache check
+        key = question.strip().lower()
+        if key in self._cache:
+            return {**self._cache[key], "cached": True}
 
-    # -- THE main wrapper method (production: _run_query_impl) --------------
-    def query(self, question: str) -> dict:
-        """Ask a question. Returns {'answer', 'sources', 'cached', ...}.
+        # Step 2 + 3: search (top 10) phir rerank (top 3)
+        found = self.retriever.search(question, self._chunks)
+        best = self.reranker.rerank(question, found, top_k=3)
 
-        Steps (same order as production POST /query/{app_id}):
-          1. cache check          4. rerank to top_k_rerank
-          2. retrieve + fuse      5. build context (budget-capped)
-          3. (number boost)       6. generate answer, store in cache
-        """
-        RAGEngine.total_queries += 1
-        start = _normalize_query(question)
+        # Step 4: context banao (real app me ye text LLM ko jata hai)
+        context = build_context(best)
 
-        # STEP 1: cache wrapper
-        cached = self.cache.get(question)
-        if cached is not None:
-            return {**cached, "cached": True}
-
-        # STEP 2+3: retrieval (top rankers + RRF + boost)
-        candidates = self._retrieve(question)
-
-        # STEP 4: reranking (polymorphism: any BaseReranker subclass works)
-        reranked = self.reranker.rerank(question, candidates, self.config.top_k_rerank)
-
-        # STEP 5: context building under budget
-        context = self.context_builder.build(reranked)
-        top_chunks = [chunk for chunk, _score in reranked]
-
-        # STEP 6: generation (mock LLM) + cache the result
-        if not context.strip():
-            answer = "I could not find anything relevant in the documents."
+        # Step 5: jawab banao
+        if context.strip():
+            answer = make_answer(question, best)
         else:
-            answer = self.generator.generate(question, top_chunks)
+            answer = "Sorry, I could not find this in my documents."
 
-        not_found = answer.startswith("I could not find")
         result = {
             "answer": answer,
-            # If nothing relevant matched, claim no sources (don't show noise).
-            "sources": [] if not_found else [chunk.source for chunk in top_chunks],
-            "chunks_used": 0 if not_found else len(top_chunks),
+            "sources": [] if answer.startswith("Sorry") else [c.source for c in best],
             "cached": False,
-            "normalized_query": start,
         }
-        # Production also refuses to cache low-quality / not-found answers,
-        # so a corrected document can answer the same question later.
-        if not not_found:
-            self.cache.put(question, result)
+        if not answer.startswith("Sorry"):
+            self._cache[key] = result      # ag metrics: dobara aaye to cache se
         return result
 
-    def __repr__(self) -> str:
-        return (f"RAGEngine(chunks={len(self._chunks)}, "
-                f"config={self.config!r}, cache_entries={len(self.cache)})")
 
+# ======================================================================
+# DEMO - ye hissa "main.py jaisa" hai.
+# main.py user ka sawal leta hai, phir neeche wali 3 lines chalata hai.
+# Tum sir ko yehi dikha kar bolo: "sir, main.py se input ye aata hai..."
+# ======================================================================
+if __name__ == "__main__":
+    # ---- main.py ka kaam shuru (example) -------------------------------
+    engine = RAGEngine()                                    # 1) engine banao
 
-# ---------------------------------------------------------------------------
-# Mock data + demo (runs only when WE run this file directly)
-# ---------------------------------------------------------------------------
+    # 2) input 1: document ka text andar daalo
+    engine.add_document(
+        "Refund policy. Kunsi bhi unused cheez 14 din ke andar wapis "
+        "kar sakte ho, full refund milega. Refund 5 working days me "
+        "original payment method par aata hai.", "refund.txt")
+    engine.add_document(
+        "Nova 999 phone ki price 499 dollars hai. Is me 128 GB storage "
+        "aur 2 saal ki warranty hai.", "nova999.txt")
+    engine.add_document(
+        "Delivery 3 se 5 working days me hoti hai. 75 dollars se zyada "
+        "ke order par delivery free hai.", "delivery.txt")
+    engine.add_document(
+        "Store subah 9 se raat 9 tak khula hai, Monday se Saturday.", "hours.txt")
 
-SAMPLE_DOCUMENTS: List[Tuple[str, str]] = [
-    ("refund-policy.txt",
-     "Refund policy. You can return any unused product within 14 days of "
-     "purchase for a full refund. Refunds are paid to the original payment "
-     "method within 5 working days. Opened electronics carry a 10 percent "
-     "restocking deduction."),
-    ("store-hours.txt",
-     "Store hours. Our store is open Monday to Saturday from 9 AM to 9 PM "
-     "and on Sunday from 10 AM to 6 PM. Online ordering is available 24 hours "
-     "every day including public holidays."),
-    ("phone-nova-999.txt",
-     "The Nova 999 smartphone costs 499 dollars and comes with 128 GB "
-     "storage and a 2 year warranty. It is available in black and silver "
-     "colours in stock at our main store."),
-    ("warranty.txt",
-     "Warranty. Every product above 100 dollars includes a free 2 year "
-     "warranty covering manufacturing defects. Warranty does not cover "
-     "accidental damage, water damage or cracked screens."),
-    ("delivery.txt",
-     "Delivery. Standard delivery takes 3 to 5 working days and is free "
-     "for orders above 75 dollars. Express delivery takes 1 working day "
-     "and costs 8 dollars at checkout."),
-    ("membership.txt",
-     "Membership. Gym membership costs 30 dollars per month with no joining "
-     "fee in January. Members get free access to all classes and a 14 day "
-     "money back trial period if you are not satisfied."),
-]
-
-
-def _demo() -> None:
-    print("=" * 70)
-    print("OOP RAG ENGINE DEMO  (mocked data, no server / DB / API key)")
-    print("=" * 70)
-
-    # This is exactly how a main application would use this file:
-    #   from rag_engine import RAGEngine
-    #   engine = RAGEngine()
-    engine = RAGEngine()
-    added = engine.ingest_documents(SAMPLE_DOCUMENTS)
-    print(f"\nIngested {added} chunks from {len(SAMPLE_DOCUMENTS)} documents.")
-    print(f"Engine object: {engine!r}\n")
-
+    # 3) input 2: user ka sawal puchho, jawab lo
     questions = [
-        "What is the refund policy and within how many days can I return a product?",
-        "How much does the Nova 999 phone cost?",
-        "How long does delivery take?",
-        "What is the capital of France?",          # not in docs -> honest "not found"
-        "How much does the Nova 999 phone cost?",  # repeated -> cache HIT demo
+        "Refund policy kya hai? Kitne din me return kar sakte hain?",
+        "Nova 999 phone ki price kitni hai?",
+        "Delivery me kitna time lagta hai?",
+        "France ki capital kya hai?",        # documents me nahi hai -> Sorry
+        "Nova 999 phone ki price kitni hai?", # dobara pucha -> cache se jawab
     ]
     for question in questions:
-        result = engine.query(question)
-        print("-" * 70)
-        print(f"Q: {question}")
-        print(f"A: {result['answer']}")
-        print(f"Sources: {result['sources']} | cached={result['cached']} "
-              f"| chunks_used={result['chunks_used']}")
+        result = engine.ask(question)
+        print("Sawal :", question)
+        print("Jawab :", result["answer"])
+        print("Source:", result["sources"], "| cache se mila:", result["cached"])
+        print("-" * 60)
 
-    print("-" * 70)
-    print(f"total_queries (class variable, shared): {RAGEngine.total_queries}")
-    print(f"cache hits={engine.cache.hits} misses={engine.cache.misses} "
-          f"entries={len(engine.cache)}")
-    print("Demo finished OK.")
-
-
-if __name__ == "__main__":
-    _demo()
+    print("Total sawal (sab engines ka ek counter):", RAGEngine.total_asked)
+    print("Cache me kitne jawab save hain:", engine.cache_size)
